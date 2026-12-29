@@ -18,6 +18,7 @@
         <select
           v-model="rule"
           class="temp-control"
+          @change="dirty = true"
         >
           <option value="manual">手动更新</option>
           <option value="after_connect">每次成功连接后自动更新</option>
@@ -32,6 +33,7 @@
           type="number"
           min="1"
           max="1440"
+          @input="dirty = true"
         />
       </label>
       <label>
@@ -43,6 +45,7 @@
           maxlength="8"
           autocomplete="off"
           placeholder="8 位字符，无空格"
+          @input="dirty = true"
         />
       </label>
     </div>
@@ -87,6 +90,7 @@ const showCustom = ref(false);
 const busy = ref(false);
 const message = ref('');
 const isError = ref(false);
+const dirty = ref(false);
 let timer: ReturnType<typeof setInterval> | null = null;
 let loadingInitial = false;
 
@@ -117,8 +121,10 @@ async function loadStatus(silent = true) {
     if (data.password && data.password !== cacheStore.deskUserPassword) {
       cacheStore.deskUserPassword = data.password;
     }
-    rule.value = data.rule || 'manual';
-    if (Number(data.intervalMinutes) > 0) intervalMinutes.value = Number(data.intervalMinutes);
+    if (!dirty.value) {
+      rule.value = data.rule || 'manual';
+      if (Number(data.intervalMinutes) > 0) intervalMinutes.value = Number(data.intervalMinutes);
+    }
     if (!silent) setMessage('规则已同步');
   } catch (e: any) {
     if (!silent) setMessage(e?.message || '临时密码设置同步失败', true);
@@ -158,7 +164,9 @@ async function saveConfig(random: boolean) {
     });
     cacheStore.deskUserPassword = data.password;
     rule.value = data.rule || rule.value;
+    if (Number(data.intervalMinutes) > 0) intervalMinutes.value = Number(data.intervalMinutes);
     customPassword.value = '';
+    dirty.value = false;
     setMessage(random ? '已随机生成新的 8 位临时密码' : '临时协助规则已保存，新连接立即按新设置验证');
   } catch (e: any) {
     setMessage(e?.message || '保存失败', true);
@@ -173,6 +181,7 @@ watch(
     if (visible.value) {
       rule.value = 'manual';
       intervalMinutes.value = 10;
+      dirty.value = false;
       loadStatus(true);
     }
   }

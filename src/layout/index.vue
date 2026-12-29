@@ -42,13 +42,6 @@
         </div>
         <div
           class="item"
-          :class="{ active: route.name === routerName.deviceManage }"
-          @click="router.push({ name: routerName.deviceManage })"
-        >
-          设备列表
-        </div>
-        <div
-          class="item"
           :class="{ active: route.name === routerName.setting }"
           @click="router.push({ name: routerName.setting })"
         >
@@ -219,7 +212,7 @@ function handleClose() {
   if (cacheStore.closeAction === 'minimize') {
     ipcRendererSend({
       windowId: WINDOW_ID_ENUM.remote,
-      channel: IPC_EVENT.windowMinimize,
+      channel: IPC_EVENT.windowHideToTray,
       requestId: getRandomString(8),
       data: {},
     });
@@ -236,7 +229,7 @@ function handleClose() {
 function handleMin() {
   ipcRendererSend({
     windowId: WINDOW_ID_ENUM.remote,
-    channel: IPC_EVENT.windowMinimize,
+    channel: IPC_EVENT.windowHideToTray,
     requestId: getRandomString(8),
     data: {},
   });

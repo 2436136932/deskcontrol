@@ -1,4 +1,4 @@
-# DeskControl v1.1.0
+# DeskControl v1.1.1
 
 DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控端和主控端，Android 可以作为主控端，也可以在 Android 10+ 手机上手动开启“被控模式”。每个服务器实例拥有完全独立的用户、设备和服务器身份，不预置公共服务器。
 
@@ -6,9 +6,9 @@ DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控
 
 前往 [GitHub Releases](https://github.com/2436136932/deskcontrol/releases/latest) 获取：
 
-- `DeskControl-1.1.0-portable.exe`：Windows 便携版，可互控、可被控。
-- `DeskControl-1.1.0-android.apk`：Android 控制端，并包含 Android 被控模式。
-- `DeskControl-Server-1.1.0-linux-x64.tar.gz`：全新 Linux 云服务器一键部署包。
+- `DeskControl-1.1.1-portable.exe`：Windows 便携版，可互控、可被控。
+- `DeskControl-1.1.1-android.apk`：Android 控制端，并包含 Android 被控模式。
+- `DeskControl-Server-1.1.1-linux-x64.tar.gz`：全新 Linux 云服务器一键部署包。
 
 ## 首次连接服务器
 
@@ -66,12 +66,14 @@ Web 管理台由每个服务器直接提供，地址为客户端填写的服务�
 ## Windows 客户端
 
 - 设置中提供“开机自启动”，默认关闭；开启后随当前 Windows 用户登录自动启动。
-- 关闭主窗口默认最小化到任务栏并保持在线，也可在设置中选择真正退出。
+- 关闭按钮或最小化按钮默认把窗口隐藏到右下角通知区域（系统托盘）并保持在线；单击托盘图标恢复窗口，托盘菜单可真正退出。
 - 登录账号后本机自动登记并在线；Windows 登录同一账号后可查看并控制账号下其他 Windows 电脑。
 - 退出登录只让账号视角下的设备离线，本机设备代码和临时密码继续用于临时协助。
 - 设置中可自定义临时密码、刷新规则；也支持最小化、自启动和连接参数。
 
 ## Android 客户端与被控模式
+
+Android 客户端内置更新检查与下载：发现新版本后在应用内通过系统 DownloadManager 下载 APK，完成后直接打开系统安装器；首次安装更新时按系统提示允许 DeskControl 安装未知应用，不需要跳转浏览器。离线资源使用本地 `file:///android_asset` 加载，已开启 WebView 对本地 ES Module 的访问支持，避免启动黑屏。
 
 APK 包含两部分能力：
 
@@ -85,7 +87,7 @@ APK 包含两部分能力：
 3. 保持手机解锁并让前台服务运行。系统会持续显示“正在共享屏幕”通知。
 4. 可在应用内随时“停止共享”；应用进程结束或手机重启后需重新手动开启，不提供 Android 开机自启。
 
-Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输不在 v1.1.0 范围。
+Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输不在 v1.1.1 范围。
 
 Android 控制端在远程画面下方提供“发送文字/退格/回车”输入条，用于向 Android 或 Windows 被控端发送 Unicode 文本。
 
@@ -94,8 +96,8 @@ Android 控制端在远程画面下方提供“发送文字/退格/回车”输�
 推荐 Ubuntu/Debian 等常见 x86_64 Linux，脚本会在缺少 Docker 时安装 Docker 与 Compose 插件，并构建隔离的 MySQL、Redis、后端、Caddy 和 Coturn 容器。
 
 ```bash
-tar -xzf DeskControl-Server-1.1.0-linux-x64.tar.gz
-cd DeskControl-Server-v1.1.0/deploy/linux
+tar -xzf DeskControl-Server-1.1.1-linux-x64.tar.gz
+cd DeskControl-Server-v1.1.1/deploy/linux
 
 # 推荐：有公网域名时自动签发 HTTPS
 sudo bash install.sh --domain desk.example.com --email admin@example.com --name "我的 DeskControl"

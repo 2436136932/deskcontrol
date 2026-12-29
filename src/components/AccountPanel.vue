@@ -302,7 +302,7 @@ import {
   discoverServer,
   normalizeServerUrl,
 } from '@/api/account';
-import { LS_KEY_PREFIX } from '@/constant';
+import { APP_BUILD_INFO, LS_KEY_PREFIX } from '@/constant';
 import { useAccountStore } from '@/store/account';
 import { usePiniaCacheStore } from '@/store/cache';
 import { ipcRenderer, ipcRendererInvoke } from '@/utils';
@@ -343,9 +343,9 @@ const canBeHost = computed(
 );
 const appVersion = computed(() => {
   try {
-    return String((window as any).__DC_APP_VERSION__ || '1.1.0');
+    return String((window as any).__DC_APP_VERSION__ || APP_BUILD_INFO?.pkgVersion || '1.1.1');
   } catch (error) {
-    return '1.1.0';
+    return '1.1.1';
   }
 });
 

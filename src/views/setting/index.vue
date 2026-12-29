@@ -24,13 +24,12 @@
             <div class="close-setting">
               <div class="close-label">点退出按钮时：</div>
               <n-radio-group v-model:value="cacheStore.closeAction">
-                <n-radio value="minimize"> 最小化到任务栏 </n-radio>
+                <n-radio value="minimize"> 最小化到系统托盘 </n-radio>
                 <n-radio value="quit"> 真正退出程序 </n-radio>
               </n-radio-group>
             </div>
             <div class="close-hint">
-              最小化后 DeskControl
-              保持在线，可从任务栏重新打开；真正退出会断开远程连接。
+              最小化后 DeskControl 会隐藏到右下角通知区域（系统托盘），保持在线，点击托盘图标可重新打开；真正退出会断开远程连接。
             </div>
             <div
               v-if="ipcRenderer"
@@ -57,53 +56,6 @@
         <div class="hr"></div>
       </template>
 
-      <template v-if="!isNativeMobile">
-        <div class="item">
-          <div class="label">接口配置</div>
-          <div class="value">
-            <div class="v-item one">
-              <span
-                class="link"
-                @click="handleCopy(getWssUrl() || WEBSOCKET_URL)"
-              >
-                wss：{{ getWssUrl() || WEBSOCKET_URL }}
-              </span>
-            </div>
-            <div class="v-item two">
-              <span>axios：</span>
-              <span
-                class="link"
-                @click="
-                  handleOpenExternal({
-                    windowId: WINDOW_ID_ENUM.remote,
-                    url: getAxiosBaseUrl() || AXIOS_BASEURL,
-                  })
-                "
-              >
-                <span>{{ getAxiosBaseUrl() || AXIOS_BASEURL }}</span>
-                <span>
-                  <VPIconExternalLink class="icon"></VPIconExternalLink>
-                </span>
-              </span>
-            </div>
-            <div class="v-item two">
-              <span
-                class="link"
-                @click="handleCopy(getCoturnUrl() || COTURN_URL)"
-              >
-                coturn：{{ getCoturnUrl() || COTURN_URL }}
-              </span>
-            </div>
-            <div
-              class="v-item edit"
-              @click="showUrlModalCpt = true"
-            >
-              修改
-            </div>
-          </div>
-        </div>
-        <div class="hr"></div>
-      </template>
       <div class="item">
         <div class="label">下载客户端</div>
         <div class="value">
@@ -146,46 +98,26 @@
         </div>
       </div>
     </div>
-    <UrlModalCpt
-      v-if="showUrlModalCpt"
-      @close="showUrlModalCpt = false"
-    ></UrlModalCpt>
   </div>
 </template>
 
 <script lang="ts" setup>
-import { copyToClipBoard } from 'billd-utils';
 import { onMounted, ref, watch } from 'vue';
 
 import { fetchDeskVersionCheck } from '@/api/deskVersion';
-import {
-  AXIOS_BASEURL,
-  COTURN_URL,
-  PRODUCT_NAME,
-  WEBSOCKET_URL,
-  WINDOW_ID_ENUM,
-} from '@/constant';
+import { PRODUCT_NAME, WINDOW_ID_ENUM } from '@/constant';
 import { IPC_EVENT } from '@/event';
 import { useIpcRendererSend } from '@/hooks/use-ipcRendererSend';
 import { useAppStore } from '@/store/app';
 import { usePiniaCacheStore } from '@/store/cache';
 import { ipcRenderer, ipcRendererInvoke } from '@/utils';
-import {
-  getAxiosBaseUrl,
-  getCoturnUrl,
-  getWssUrl,
-} from '@/utils/localStorage/app';
-
-import UrlModalCpt from './urlModal.vue';
 
 const appStore = useAppStore();
 const cacheStore = usePiniaCacheStore();
-const showUrlModalCpt = ref(false);
 const { handleOpenExternal, handlesetAlwaysOnTop } = useIpcRendererSend();
 const nativeUpdaterAvailable = Boolean(
   ipcRenderer || (window as any).DeskControlApp?.checkForUpdates
 );
-const isNativeMobile = Boolean((window as any).DeskControlApp);
 
 async function syncAutoStart() {
   if (!ipcRenderer) return;
@@ -248,11 +180,6 @@ const clientList = ref<
     url: 'https://github.com/2436136932/deskcontrol/releases',
   },
 ]);
-
-function handleCopy(str) {
-  copyToClipBoard(str);
-  window.$message.success('复制成功！');
-}
 
 watch(
   () => cacheStore.isAlwaysOnTop,

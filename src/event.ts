@@ -4,6 +4,7 @@ export const IPC_EVENT = {
   closeAllWindow: 'closeAllWindow',
   closeWindow: 'closeWindow',
   windowMinimize: 'windowMinimize',
+  windowHideToTray: 'windowHideToTray',
   windowMaximize: 'windowMaximize',
   handleOpenDevTools: 'handleOpenDevTools',
   handleMoveScreenRightBottom: 'handleMoveScreenRightBottom',

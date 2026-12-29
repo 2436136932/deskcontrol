@@ -3,9 +3,14 @@ package com.deskcontrol.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.media.projection.MediaProjectionManager;
@@ -14,6 +19,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Environment;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
@@ -36,6 +42,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
@@ -53,13 +60,34 @@ public class MainActivity extends Activity {
     private static final int REQUEST_MEDIA_PROJECTION = 41011;
     private static final int REQUEST_NOTIFICATION_PERMISSION = 41012;
     private WebView webView;
-    private String appVersion = "1.1.0";
+    private String appVersion = "1.1.1";
     private boolean pendingCaptureRequest = false;
+    private static final String UPDATE_PREFS = "deskcontrol_update";
+    private static final String UPDATE_ID_KEY = "download_id";
+    private long updateDownloadId = -1;
+    private Uri pendingInstallUri;
+    private boolean waitingInstallPermission = false;
+    private BroadcastReceiver updateDownloadReceiver;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         activeInstance = this;
+        updateDownloadId = getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE)
+                .getLong(UPDATE_ID_KEY, -1);
+        updateDownloadReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                if (id != -1 && id == updateDownloadId) completeUpdateDownload();
+            }
+        };
+        IntentFilter updateFilter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(updateDownloadReceiver, updateFilter, Context.RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(updateDownloadReceiver, updateFilter);
+        }
         try {
             appVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {
@@ -89,8 +117,13 @@ public class MainActivity extends Activity {
         settings.setDatabaseEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
+        // Vite's ES module entry is loaded from file:///android_asset. Android WebView
+        // blocks module scripts from file origins unless file-origin access is enabled,
+        // which otherwise leaves the dark WebView background as an apparent black screen.
+        settings.setAllowFileAccess(true);
+        settings.setAllowContentAccess(true);
+        settings.setAllowFileAccessFromFileURLs(true);
+        settings.setAllowUniversalAccessFromFileURLs(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setSupportMultipleWindows(false);
         settings.setSafeBrowsingEnabled(true);
@@ -407,12 +440,12 @@ public class MainActivity extends Activity {
                 }
                 String message = "发现新版本 v" + latest + "\n当前版本 v" + appVersion
                         + (notes.isEmpty() ? "" : "\n\n" + notes)
-                        + "\n\n是否前往下载安装包？";
+                        + "\n\n是否在应用内下载并安装更新？";
                 final String target = downloadUrl;
                 mainHandler.post(() -> new AlertDialog.Builder(this)
                         .setTitle("DeskControl 有可用更新")
                         .setMessage(message)
-                        .setPositiveButton("立即更新", (d, w) -> openExternal(Uri.parse(target)))
+                        .setPositiveButton("立即下载更新", (d, w) -> startInAppUpdate(target, latest))
                         .setNegativeButton("稍后", null)
                         .show());
             } catch (Exception error) {
@@ -424,6 +457,115 @@ public class MainActivity extends Activity {
                 if (connection != null) connection.disconnect();
             }
         }, "DeskControlUpdateCheck").start();
+    }
+
+    private void startInAppUpdate(String url, String version) {
+        try {
+            if (updateDownloadId != -1) {
+                Toast.makeText(this, "更新正在下载，请稍候", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            File destinationDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (destinationDir != null) {
+                File old = new File(destinationDir, "DeskControl-" + version + ".apk");
+                if (old.exists()) old.delete();
+            }
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+            request.setTitle("DeskControl 更新 v" + version);
+            request.setDescription("应用内下载，完成后直接进入安装");
+            request.setMimeType("application/vnd.android.package-archive");
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setAllowedOverMetered(true);
+            request.setAllowedOverRoaming(true);
+            request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "DeskControl-" + version + ".apk");
+            updateDownloadId = manager.enqueue(request);
+            getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE).edit()
+                    .putLong(UPDATE_ID_KEY, updateDownloadId).apply();
+            Toast.makeText(this, "已开始应用内下载，完成后自动打开安装器", Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            updateDownloadId = -1;
+            getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE).edit().remove(UPDATE_ID_KEY).apply();
+            new AlertDialog.Builder(this)
+                    .setTitle("下载更新失败")
+                    .setMessage("应用内下载未能开始，请检查网络后重试。")
+                    .setPositiveButton("确定", null)
+                    .show();
+        }
+    }
+
+    private void clearUpdateDownload() {
+        updateDownloadId = -1;
+        getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE).edit().remove(UPDATE_ID_KEY).apply();
+    }
+
+    private void completeUpdateDownload() {
+        if (updateDownloadId == -1) return;
+        DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(updateDownloadId));
+        try {
+            if (cursor == null || !cursor.moveToFirst()) return;
+            int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                Uri uri = manager.getUriForDownloadedFile(updateDownloadId);
+                clearUpdateDownload();
+                if (uri != null) {
+                    pendingInstallUri = uri;
+                    installDownloadedUpdate();
+                } else {
+                    Toast.makeText(this, "下载完成但无法读取安装包，请重试", Toast.LENGTH_LONG).show();
+                }
+            } else if (status == DownloadManager.STATUS_FAILED) {
+                int reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
+                clearUpdateDownload();
+                Toast.makeText(this, "更新下载失败（" + reason + "），请检查网络后重试", Toast.LENGTH_LONG).show();
+            }
+        } catch (Exception error) {
+            Toast.makeText(this, "读取更新下载状态失败", Toast.LENGTH_SHORT).show();
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+    }
+
+    private void installDownloadedUpdate() {
+        if (pendingInstallUri == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getPackageManager().canRequestPackageInstalls()) {
+            waitingInstallPermission = true;
+            Toast.makeText(this, "请在系统设置中允许 DeskControl 安装未知应用", Toast.LENGTH_LONG).show();
+            try {
+                Intent settings = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(settings);
+            } catch (Exception error) {
+                Toast.makeText(this, "请手动进入设置 → 应用 → 特殊权限 → 安装未知应用", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        waitingInstallPermission = false;
+        Uri uri = pendingInstallUri;
+        pendingInstallUri = null;
+        try {
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(uri, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(install);
+        } catch (Exception error) {
+            Toast.makeText(this, "无法启动安装器，请重新下载更新", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (waitingInstallPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && getPackageManager().canRequestPackageInstalls()) {
+            waitingInstallPermission = false;
+            installDownloadedUpdate();
+            return;
+        }
+        if (updateDownloadId != -1) completeUpdateDownload();
     }
 
     private static String normalizeVersion(String version) {
@@ -483,6 +625,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (activeInstance == this) activeInstance = null;
+        if (updateDownloadReceiver != null) {
+            try {
+                unregisterReceiver(updateDownloadReceiver);
+            } catch (Exception ignored) {
+            }
+            updateDownloadReceiver = null;
+        }
         mainHandler.removeCallbacksAndMessages(null);
         if (webView != null) {
             webView.removeJavascriptInterface("DeskControlApp");

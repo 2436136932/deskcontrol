@@ -16,6 +16,8 @@ import {
   screen,
   session,
   shell,
+  Tray,
+  nativeImage,
 } from 'electron';
 
 import { IPC_EVENT } from '../src/event';
@@ -58,9 +60,54 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 const windowNormalParams = { width: 1100, height: 720 };
+
+function showMainWindow(win: BrowserWindow) {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function createAppTray(mainWindow: BrowserWindow) {
+  if (appTray) return;
+  try {
+    let icon = nativeImage.createFromPath(
+      path.join(__dirname, '../public/favicon.ico')
+    );
+    if (icon.isEmpty()) {
+      icon = nativeImage.createFromPath(
+        path.join(__dirname, '../build/icons/icon.ico')
+      );
+    }
+    appTray = new Tray(icon.isEmpty() ? path.join(__dirname, '../public/favicon.ico') : icon);
+    appTray.setToolTip('DeskControl');
+    appTray.setContextMenu(
+      Menu.buildFromTemplate([
+        {
+          label: '打开 DeskControl',
+          click: () => showMainWindow(mainWindow),
+        },
+        { type: 'separator' },
+        {
+          label: '退出 DeskControl',
+          click: () => {
+            appTray?.destroy();
+            appTray = null;
+            app.quit();
+          },
+        },
+      ])
+    );
+    appTray.on('click', () => showMainWindow(mainWindow));
+    appTray.on('double-click', () => showMainWindow(mainWindow));
+  } catch (error) {
+    console.log('创建系统托盘失败', error);
+  }
+}
 let winBounds: Electron.Rectangle | null;
 const mainWindowId = WINDOW_ID_ENUM.remote;
 const windowMap = new Map<number, BrowserWindow>();
+let appTray: Tray | null = null;
 const appName = app.getName();
 const RELEASE_API_URL =
   'https://api.github.com/repos/2436136932/deskcontrol/releases/latest';
@@ -388,6 +435,7 @@ function main() {
   mainWindow.focus();
 
   windowMap.set(mainWindowId, mainWindow);
+  createAppTray(mainWindow);
 
   mainWindow.on('close', () => {
     console.log('mainWindow-close');
@@ -646,6 +694,15 @@ function main() {
     const win = windowMap.get(windowId);
     win?.minimize();
   });
+
+  ipcMain.on(
+    IPC_EVENT.windowHideToTray,
+    (_event, reqData: IIpcRendererData) => {
+      const { data } = reqData;
+      const win = windowMap.get(data.windowId);
+      if (win && !win.isDestroyed()) win.hide();
+    }
+  );
 
   ipcMain.on(IPC_EVENT.windowMaximize, (_event, reqData: IIpcRendererData) => {
     console.log(`electron收到${IPC_EVENT.windowMaximize}`, reqData);
