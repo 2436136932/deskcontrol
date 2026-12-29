@@ -125,4 +125,4 @@ sudo bash install.sh --ip 203.0.113.10 --name "测试服务器"
 
 ## 开源与致谢
 
-DeskControl 基于 BilldDesk 的开源能力改造，遵循仓库中的 LICENSE。上游版权归原作者所有。
+DeskControl 基于开源项目能力改造，所有内容全部开源。
