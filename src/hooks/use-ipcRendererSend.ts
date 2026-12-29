@@ -122,7 +122,10 @@ export const useIpcRendererSend = () => {
   }
 
   function handleOpenExternal({ windowId, url }) {
-    if (!ipcRenderer) {
+    const nativeBridge = (window as any).DeskControlApp;
+    if (!ipcRenderer && nativeBridge?.openExternal) {
+      nativeBridge.openExternal(url);
+    } else if (!ipcRenderer) {
       openToTarget(url);
     } else {
       ipcRendererInvoke({

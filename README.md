@@ -1,6 +1,6 @@
 # DeskControl
 
-**自托管、跨终端的远程桌面控制项目 · v1.0.0**
+**自托管、跨终端的远程桌面控制项目 · v1.0.1**
 
 DeskControl 将桌面被控端、手机 App、浏览器 H5、信令后端和 TURN 中继整合为一套可自行部署的远程办公方案。当前版本已部署为**全量云端架构**：公司电脑只运行被控端并主动外连，不需要开放入站端口，也不依赖 frp 或公司 VPN。
 
@@ -10,8 +10,8 @@ DeskControl 将桌面被控端、手机 App、浏览器 H5、信令后端和 TUR
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows 10/11 x64 | [DeskControl-1.0.0-portable.exe](https://github.com/2436136932/deskcontrol/releases/latest) | 单文件便携版，无需安装，数据保存在 exe 同级目录 |
-| Android 8.0+ | [DeskControl-1.0.0-android.apk](https://github.com/2436136932/deskcontrol/releases/latest) | 原生 WebView 壳，内置个人云端入口证书和更新检查 |
+| Windows 10/11 x64 | [DeskControl-1.0.1-portable.exe](https://github.com/2436136932/deskcontrol/releases/latest) | 单文件便携版，无需安装，数据保存在 exe 同级目录 |
+| Android 8.0+ | [DeskControl-1.0.1-android.apk](https://github.com/2436136932/deskcontrol/releases/latest) | 原生 WebView 壳，内置个人云端入口证书和更新检查 |
 | 浏览器 H5 | `https://47.103.81.212:8443/` | 由云端 Caddy 直接提供，适合临时使用 |
 
 > Windows 便携版未购买商业代码签名证书，首次运行可能出现 SmartScreen 提示。Android APK 使用项目自有的个人发布密钥签名，升级新版本时必须继续使用同一密钥。
@@ -28,9 +28,19 @@ DeskControl 将桌面被控端、手机 App、浏览器 H5、信令后端和 TUR
 - 应用内更新检查：启动后后台检查 GitHub Releases，发现新版本弹窗提示；设置页“检查更新”可手动触发。
 - Android 更新：发现更高版本时提示并打开 APK 下载；桌面便携版提示并打开 GitHub Release 下载页。
 
-## 1.0.0 尚未包含
+### v1.0.1 手机端专项适配
 
-- 手机 H5 连续拖动、惯性滑动、完整滚轮和软键盘映射仍在适配，当前以单点触摸点击为主。
+- **响应式布局**：屏幕宽度不超过 `768px` 时，桌面左侧栏变为底部三栏导航（远程控制、设备列表、高级设置），内容占满视口且兼容 Android 15 edge-to-edge 安全区。
+- **远程控制首页**：设备代码和临时密码改为独立信息卡，图标触控区域不小于 `40px`；连接输入框和按钮高度 `48px`；码率、帧率、分辨率等单选组自动换行，不再横向溢出。
+- **设备列表与设置**：最近连接、接口配置、客户端下载、版本信息改为适合单手操作的圆角卡片；接口地址自动换行，三大下载入口直接打开 GitHub Releases。
+- **独立远控页**：桌面画面全屏显示，底部仅保留“详情”“拖拽”“右键”悬浮按钮；“连接详情”从底部向上展开为可滚动抽屉，所有配置项在 412px 宽度内完整显示。
+- **触控手势**：触控模式下轻点发送左键点击、单指移动更新鼠标位置、长按约 620ms 发送右键、双指上下/左右滑动发送滚轮；点击“拖拽”进入按住拖动模式，再点一次退出。
+- **原生桥接**：Android 设置页“检查更新”调用原生 GitHub 更新检查；客户端下载按钮通过原生 `openExternal` 交给系统浏览器。
+- Windows 桌面窗口宽度大于 `768px` 时继续使用原来的桌面布局与鼠标事件，不影响键鼠远控。
+
+### 当前限制
+
+- 手机端已支持点击、双指滚动和显式拖拽模式；惯性滚动、多指手势、软键盘快捷键与输入法组合仍属于后续增强项。
 - Windows 便携版不是静默自替换更新：检测到新版本后由用户确认并前往下载新 EXE。
 - 未提供 Docker Compose 一键部署和图形化运维面板。
 - 当前为个人单用户部署，未实现多租户、组织管理和第三方登录。
@@ -55,7 +65,7 @@ DeskControl 将桌面被控端、手机 App、浏览器 H5、信令后端和 TUR
 | TCP | `8443` | HTTPS 页面、API、Socket.IO WebSocket |
 | TCP/UDP | `3478` | Coturn TURN |
 | TCP | `5349` | Coturn TURN over TLS |
-| UDP | `49200-49219` | Coturn 中继端口段 |
+| UDP | `49200` | Coturn 当前单端口中继（云安全组只放行此端口） |
 
 服务器上的 MySQL、Redis、Node 后端只监听 `127.0.0.1`，不会直接暴露公网。云安全组只需要开放上表端口；原有 `8090` SharkVideo 和 `8091` Sonisle 实例不受影响。
 
@@ -71,7 +81,7 @@ DeskControl 将桌面被控端、手机 App、浏览器 H5、信令后端和 TUR
 
 ### 使用
 
-1. 从 GitHub Releases 下载 `DeskControl-1.0.0-portable.exe`。
+1. 从 GitHub Releases 下载 `DeskControl-1.0.1-portable.exe`。
 2. 放入可写目录运行，建议单独建立 `DeskControl` 文件夹。
 3. 首次启动会在 exe 同级目录创建 `DeskControl-data`，用于 Chromium 缓存、本地存储和日志。
 4. 程序使用 `asInvoker`，普通用户即可运行，不需要安装或写入 Program Files。
@@ -96,7 +106,7 @@ DeskControl 将桌面被控端、手机 App、浏览器 H5、信令后端和 TUR
 ## Android App
 
 - 包名：`com.deskcontrol.app`。
-- 版本：`versionName 1.0.0`，`versionCode 1`。
+- 版本：`versionName 1.0.1`，`versionCode 2`。
 - `minSdk 26`，`targetSdk 35`。
 - 权限仅 `INTERNET` 和 `ACCESS_NETWORK_STATE`，不申请相机、麦克风、通讯录、定位或存储权限。
 - 使用系统 WebView，开启 JavaScript、DOM Storage、硬件加速和无手势自动播放媒体；禁用文件访问、混合内容和远程调试。
@@ -105,11 +115,13 @@ DeskControl 将桌面被控端、手机 App、浏览器 H5、信令后端和 TUR
 - 首次连接弹出原生“DeskControl 入口认证”对话框，用户名和密码不落盘。
 - 启动约 3.5 秒后检查 GitHub Releases；新版本 APK 可用时弹出更新说明，点击“立即更新”打开 APK 下载。
 - H5 设置页的“检查更新”会通过 `window.DeskControlApp.checkForUpdates()` 调用原生检查。
+- Android 15 强制 edge-to-edge 时，通过系统栏和刘海 Insets 为 WebView 自动留出上下安全区。
+- 设置页下载客户端通过 window.DeskControlApp.openExternal() 打开系统浏览器，网页 H5 则使用普通新窗口跳转。
 - 支持屏幕旋转并保留 WebView 状态；返回键优先网页后退，否则最小化到后台。
 
 ### 安装
 
-1. 下载 `DeskControl-1.0.0-android.apk`。
+1. 下载 `DeskControl-1.0.1-android.apk`。
 2. 在手机设置中允许当前浏览器或文件管理器“安装未知应用”。
 3. 安装并打开 DeskControl，输入云端入口用户名和密码。
 4. 输入电脑被控端显示的设备代码和临时密码。
@@ -134,7 +146,7 @@ E8:98:FA:34:9C:BA:44:19:7B:2A:D5:E2:89:89:B6:03:58:0B:8D:B1:AA:96:59:3F:4F:68:7E
 | 后端 | systemd `deskcontrol-backend.service` | `127.0.0.1:4300` | `/opt/deskcontrol/backend` |
 | MySQL | `mysql:8.0.40` | `127.0.0.1:3307→3306` | `/opt/deskcontrol/mysql/data` |
 | Redis | `redis:7-alpine` | `127.0.0.1:6380→6379` | `/opt/deskcontrol/redis/data` |
-| TURN | `coturn/coturn:4.7.0` | `3478`、`5349`、`49200-49219` | 无状态中继 |
+| TURN | `coturn/coturn:4.7.0` | `3478`、`5349`、`49200` | 无状态中继 |
 
 - MySQL 容器限制 `420M`，关闭 performance schema 与 binlog，缓冲池 `128M`。
 - Redis 容器限制 `96M`，`maxmemory 80mb`，AOF 持久化。
@@ -183,13 +195,13 @@ pnpm exec electron-builder --win portable --x64 --publish never `
   --config.npmRebuild=false --config.win.signAndEditExecutable=false
 ```
 
-产物位于 `electron-release/1.0.0/DeskControl-1.0.0-portable.exe`。
+产物位于 `electron-release/1.0.1/DeskControl-1.0.1-portable.exe`。
 
 > `VITE_PUBLIC_NATIVE_GATE_TOKEN` 只用于 Electron 生产构建，不能写进公开 H5 构建。公开 H5 构建时不要设置该变量，并设置 `VITE_APP_RELEASE_PROJECT_ISWEB=true`。
 
 ### Android
 
-源码位于 `android/app/src/main`，采用无第三方运行库的原生 Java WebView 壳。仓库不包含 Gradle Wrapper；1.0.0 发布包使用 `aapt2 compile/link → javac → d8 → jar 加入 classes.dex → zipalign → apksigner` 离线工具链编译。重新构建时设置 `ANDROID_HOME` 指向含 Platform 35 与 Build-Tools 35.0.0 的 SDK，并使用 JDK 17。
+源码位于 `android/app/src/main`，采用无第三方运行库的原生 Java WebView 壳。仓库不包含 Gradle Wrapper；1.0.1 发布包使用 `aapt2 compile/link → javac → d8 → jar 加入 classes.dex → zipalign → apksigner` 离线工具链编译。重新构建时设置 `ANDROID_HOME` 指向含 Platform 35 与 Build-Tools 35.0.0 的 SDK，并使用 JDK 17。
 
 发布前同步修改：
 
@@ -229,7 +241,7 @@ deskcontrol/
 ├─ server/                  云端后端源码（真实密钥不在仓库）
 ├─ build/                   DeskControl 应用图标
 ├─ public/                  favicon
-├─ package.json             客户端版本与依赖（v1.0.0）
+├─ package.json             客户端版本与依赖（v1.0.1）
 ├─ electron-builder.json5   Windows portable 打包配置
 ├─ vite.config.ts           渲染器构建与本地开发代理
 └─ README.md

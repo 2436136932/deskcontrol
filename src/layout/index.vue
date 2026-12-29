@@ -414,4 +414,86 @@ $sidebar-width: 160px;
     }
   }
 }
+
+/* 手机竖屏：桌面侧栏改为底部三栏触控导航，页面内容占满剩余空间。 */
+@media (max-width: 768px) {
+  .layout {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    padding-bottom: calc(62px + env(safe-area-inset-bottom));
+    overflow: hidden;
+    background: #f4f5f8;
+    .system-bar {
+      display: none;
+    }
+    .sidebar {
+      position: fixed;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 1000;
+      display: flex;
+      align-items: stretch;
+      box-sizing: border-box;
+      padding: 0 8px env(safe-area-inset-bottom);
+      width: 100vw;
+      height: calc(62px + env(safe-area-inset-bottom));
+      border-top: 1px solid #eceef3;
+      background: rgba(255, 255, 255, 0.97);
+      box-shadow: 0 -6px 24px rgba(17, 24, 39, 0.06);
+      backdrop-filter: blur(14px);
+      .user {
+        display: none;
+      }
+      .list {
+        display: flex;
+        padding: 0;
+        width: 100%;
+        .item {
+          position: relative;
+          display: flex;
+          flex: 1;
+          align-items: center;
+          justify-content: center;
+          margin: 0;
+          padding: 0 6px;
+          height: 61px;
+          border-radius: 0;
+          background: transparent;
+          color: #7b8190;
+          font-size: 15px;
+          font-weight: 500;
+          line-height: 1;
+          &.active {
+            background: transparent;
+            color: #1f2937;
+            font-weight: 700;
+            &::before {
+              position: absolute;
+              top: 0;
+              left: 50%;
+              width: 28px;
+              height: 3px;
+              border-radius: 0 0 3px 3px;
+              background: #f5c542;
+              content: '';
+              transform: translateX(-50%);
+            }
+          }
+        }
+      }
+    }
+    .view {
+      width: 100vw;
+      height: 100%;
+      overflow: hidden;
+    }
+    .debug-area,
+    .debug-area-wrap {
+      display: none;
+    }
+  }
+}
 </style>

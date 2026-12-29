@@ -227,7 +227,29 @@
       @mouseup="handleMouseUp"
       @dblclick="handleDoublelclick"
       @contextmenu="handleContextmenu"
+      @touchstart="handleTouchStart"
+      @touchmove="handleTouchMove"
+      @touchend="handleTouchEnd"
+      @touchcancel="handleTouchCancel"
     ></div>
+
+    <div class="mobile-touch-toolbar">
+      <button
+        type="button"
+        :class="{ active: touchDragMode }"
+        :disabled="isWatchMode"
+        @click.stop="toggleTouchDragMode"
+      >
+        {{ touchDragMode ? '拖拽中' : '拖拽' }}
+      </button>
+      <button
+        type="button"
+        :disabled="isWatchMode"
+        @click.stop="handleTouchRightClick"
+      >
+        右键
+      </button>
+    </div>
 
     <div
       v-if="loading"
@@ -305,6 +327,7 @@ const titlebarHeight = ref(50);
 const loading = ref(true);
 const isWatchMode = ref(false);
 const showCursor = ref(true);
+const touchDragMode = ref(false);
 const receiverId = ref('');
 const loopBilldDeskUpdateUserTimer = ref();
 const showDetail = ref(false);
@@ -320,6 +343,18 @@ const currentAudioContentHint = ref(audioContentHint.value[0].value);
 
 let clickTimer: any;
 let isLongClick = false;
+let touchLongPressTimer: ReturnType<typeof setTimeout> | undefined;
+const touchSession = {
+  mode: 'idle' as 'idle' | 'pointer' | 'scroll',
+  startClientX: 0,
+  startClientY: 0,
+  prevX: 0,
+  prevY: 0,
+  moved: false,
+  dragging: false,
+  longPress: false,
+};
+const touchLastPoint = { x: 500, y: 500 };
 const videoList = ref<HTMLVideoElement[]>([]);
 const videoWrapRef = ref<HTMLVideoElement>();
 const windowId = ref(WINDOW_ID_ENUM.webrtc);
@@ -1085,6 +1120,226 @@ function handleMouseUp(event: MouseEvent) {
     });
   isLongClick = false;
 }
+
+function clearTouchLongPress() {
+  if (touchLongPressTimer) {
+    clearTimeout(touchLongPressTimer);
+    touchLongPressTimer = undefined;
+  }
+}
+
+function sendTouchBehavior(
+  type: BilldDeskBehaviorEnum,
+  x: number,
+  y: number,
+  amount = 0
+) {
+  if (isWatchMode.value) return;
+  networkStore.rtcMap
+    .get(receiverId.value)
+    ?.dataChannelSend<WsBilldDeskBehaviorType['data']>({
+      requestId: getRandomString(8),
+      msgType: WsMsgTypeEnum.billdDeskBehavior,
+      data: {
+        roomId: roomId.value,
+        sender: mySocketId.value,
+        receiver: receiverId.value,
+        type,
+        key: [0],
+        x,
+        y,
+        amount,
+      },
+    });
+}
+
+function getTouchPoint(touch: Touch) {
+  const rect = videoWrapRef.value?.getBoundingClientRect();
+  if (!rect?.width || !rect?.height) return { x: 500, y: 500 };
+  return {
+    x: Math.max(
+      0,
+      Math.min(1000, ((touch.clientX - rect.left) / rect.width) * 1000)
+    ),
+    y: Math.max(
+      0,
+      Math.min(1000, ((touch.clientY - rect.top) / rect.height) * 1000)
+    ),
+  };
+}
+
+function handleTouchStart(event: TouchEvent) {
+  if (isWatchMode.value) return;
+  if (event.touches.length >= 2) {
+    event.preventDefault();
+    clearTouchLongPress();
+    if (touchSession.dragging) {
+      sendTouchBehavior(
+        BilldDeskBehaviorEnum.releaseButtonLeft,
+        touchLastPoint.x,
+        touchLastPoint.y
+      );
+    }
+    const first = event.touches[0];
+    const second = event.touches[1];
+    touchSession.mode = 'scroll';
+    touchSession.prevX = (first.clientX + second.clientX) / 2;
+    touchSession.prevY = (first.clientY + second.clientY) / 2;
+    touchSession.moved = true;
+    touchSession.dragging = false;
+    touchSession.longPress = false;
+    return;
+  }
+  if (event.touches.length !== 1) return;
+  event.preventDefault();
+  clearTouchLongPress();
+  const touch = event.touches[0];
+  const point = getTouchPoint(touch);
+  touchSession.mode = 'pointer';
+  touchSession.startClientX = touch.clientX;
+  touchSession.startClientY = touch.clientY;
+  touchSession.moved = false;
+  touchSession.longPress = false;
+  touchSession.dragging = touchDragMode.value;
+  touchLastPoint.x = point.x;
+  touchLastPoint.y = point.y;
+  sendTouchBehavior(BilldDeskBehaviorEnum.mouseMove, point.x, point.y);
+  if (touchDragMode.value) {
+    sendTouchBehavior(BilldDeskBehaviorEnum.pressButtonLeft, point.x, point.y);
+    return;
+  }
+  touchLongPressTimer = setTimeout(() => {
+    if (
+      touchSession.mode === 'pointer' &&
+      !touchSession.moved &&
+      !touchSession.longPress
+    ) {
+      touchSession.longPress = true;
+      sendTouchBehavior(
+        BilldDeskBehaviorEnum.rightClick,
+        touchLastPoint.x,
+        touchLastPoint.y
+      );
+    }
+  }, 620);
+}
+
+function handleTouchMove(event: TouchEvent) {
+  if (isWatchMode.value) return;
+  if (touchSession.mode === 'scroll' && event.touches.length >= 2) {
+    event.preventDefault();
+    const first = event.touches[0];
+    const second = event.touches[1];
+    const centerX = (first.clientX + second.clientX) / 2;
+    const centerY = (first.clientY + second.clientY) / 2;
+    const deltaX = centerX - touchSession.prevX;
+    const deltaY = centerY - touchSession.prevY;
+    if (Math.abs(deltaX) >= 1 || Math.abs(deltaY) >= 1) {
+      if (Math.abs(deltaY) >= Math.abs(deltaX)) {
+        const amount = Math.max(1, Math.min(18, Math.abs(deltaY)));
+        sendTouchBehavior(
+          deltaY < 0
+            ? BilldDeskBehaviorEnum.scrollDown
+            : BilldDeskBehaviorEnum.scrollUp,
+          0,
+          0,
+          amount
+        );
+      } else {
+        const amount = Math.max(1, Math.min(18, Math.abs(deltaX)));
+        sendTouchBehavior(
+          deltaX < 0
+            ? BilldDeskBehaviorEnum.scrollLeft
+            : BilldDeskBehaviorEnum.scrollRight,
+          0,
+          0,
+          amount
+        );
+      }
+      touchSession.prevX = centerX;
+      touchSession.prevY = centerY;
+    }
+    return;
+  }
+  if (touchSession.mode !== 'pointer' || event.touches.length !== 1) return;
+  event.preventDefault();
+  const touch = event.touches[0];
+  if (
+    Math.hypot(
+      touch.clientX - touchSession.startClientX,
+      touch.clientY - touchSession.startClientY
+    ) > 8
+  ) {
+    touchSession.moved = true;
+    clearTouchLongPress();
+  }
+  const point = getTouchPoint(touch);
+  touchLastPoint.x = point.x;
+  touchLastPoint.y = point.y;
+  sendTouchBehavior(BilldDeskBehaviorEnum.mouseMove, point.x, point.y);
+}
+
+function handleTouchEnd(event: TouchEvent) {
+  if (touchSession.mode === 'scroll') {
+    if (event.touches.length === 0) touchSession.mode = 'idle';
+    return;
+  }
+  if (touchSession.mode !== 'pointer') return;
+  event.preventDefault();
+  clearTouchLongPress();
+  const touch = event.changedTouches[0];
+  const point = touch ? getTouchPoint(touch) : touchLastPoint;
+  if (touchSession.dragging) {
+    sendTouchBehavior(
+      BilldDeskBehaviorEnum.releaseButtonLeft,
+      point.x,
+      point.y
+    );
+  } else if (!touchSession.moved && !touchSession.longPress) {
+    sendTouchBehavior(BilldDeskBehaviorEnum.pressButtonLeft, point.x, point.y);
+    sendTouchBehavior(
+      BilldDeskBehaviorEnum.releaseButtonLeft,
+      point.x,
+      point.y
+    );
+  }
+  touchSession.mode = 'idle';
+  touchSession.dragging = false;
+  touchSession.longPress = false;
+}
+
+function handleTouchCancel() {
+  clearTouchLongPress();
+  if (touchSession.dragging) {
+    sendTouchBehavior(
+      BilldDeskBehaviorEnum.releaseButtonLeft,
+      touchLastPoint.x,
+      touchLastPoint.y
+    );
+  }
+  touchSession.mode = 'idle';
+  touchSession.dragging = false;
+  touchSession.longPress = false;
+}
+
+function toggleTouchDragMode() {
+  if (isWatchMode.value) return;
+  touchDragMode.value = !touchDragMode.value;
+  window.$message?.info(
+    touchDragMode.value
+      ? '拖拽模式：按住屏幕移动鼠标，松开结束'
+      : '触控模式：轻点左键，长按右键，双指滑动滚轮'
+  );
+}
+
+function handleTouchRightClick() {
+  if (isWatchMode.value) return;
+  sendTouchBehavior(
+    BilldDeskBehaviorEnum.rightClick,
+    touchLastPoint.x,
+    touchLastPoint.y
+  );
+}
 </script>
 
 <style lang="scss" scoped>
@@ -1185,6 +1440,162 @@ function handleMouseUp(event: MouseEvent) {
     left: 50%;
     font-size: 30px;
     transform: translate(-50%, -50%);
+  }
+}
+.mobile-touch-toolbar {
+  display: none;
+}
+
+/* 手机连接页：全屏桌面画面 + 底部悬浮触控工具，详情面板改为可滚动抽屉。 */
+@media (max-width: 768px) {
+  .webrtc-wrap {
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    background: #080b12;
+    .remote-video {
+      overflow: hidden;
+      width: 100%;
+      height: 100%;
+      background: #080b12;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .drag {
+      top: auto !important;
+      bottom: calc(14px + env(safe-area-inset-bottom)) !important;
+      left: 12px !important;
+      width: 54px;
+      height: 54px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(17, 24, 39, 0.88);
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.3);
+      transform: none !important;
+      backdrop-filter: blur(10px);
+      .txt {
+        color: #ffd54a;
+        font-weight: 700;
+        font-size: 0;
+        &::after {
+          content: '详情';
+          font-size: 13px;
+        }
+      }
+      .info {
+        top: auto;
+        bottom: calc(100% + 10px);
+        left: 0;
+        box-sizing: border-box;
+        overflow-x: hidden;
+        overflow-y: auto;
+        padding: 15px 14px;
+        width: calc(100vw - 24px);
+        max-height: 66vh;
+        border-radius: 17px;
+        background: #fff;
+        color: #303744;
+        box-shadow: 0 16px 42px rgba(0, 0, 0, 0.3);
+        -webkit-overflow-scrolling: touch;
+        .debug-area,
+        .debug-info {
+          display: none;
+        }
+        .link-config {
+          margin-top: 0;
+          .link-item {
+            margin-bottom: 8px;
+            .n-space {
+              display: flex !important;
+              flex-wrap: nowrap !important;
+              align-items: flex-start;
+              width: 100%;
+              :deep(.n-space-item) {
+                min-width: 0;
+              }
+              :deep(.n-space-item:last-child) {
+                flex: 1;
+              }
+            }
+            .link-label {
+              flex: 0 0 66px;
+              width: 66px;
+              color: #687080;
+              text-align: left;
+              font-size: 13px;
+              line-height: 28px;
+            }
+            :deep(.n-radio-group) {
+              display: flex;
+              flex: 1;
+              flex-wrap: wrap;
+              gap: 1px 2px;
+              min-width: 0;
+            }
+            :deep(.n-radio) {
+              margin-right: 2px;
+              --n-font-size: 13px;
+            }
+            :deep(.n-radio__label) {
+              padding-left: 5px;
+              font-size: 13px;
+            }
+            .btn {
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              box-sizing: border-box;
+              padding: 8px 18px;
+              min-height: 38px;
+              border-radius: 11px;
+              background: #dc3545;
+              font-size: 14px;
+            }
+          }
+        }
+      }
+    }
+    .loading {
+      padding: 10px 18px;
+      border-radius: 12px;
+      background: rgba(17, 24, 39, 0.82);
+      color: #fff;
+      font-size: 18px;
+      white-space: nowrap;
+    }
+  }
+  .mobile-touch-toolbar {
+    position: fixed;
+    right: 12px;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    z-index: 999;
+    display: flex;
+    gap: 8px;
+    button {
+      box-sizing: border-box;
+      min-width: 58px;
+      height: 46px;
+      padding: 0 14px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 23px;
+      outline: 0;
+      background: rgba(17, 24, 39, 0.88);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+      backdrop-filter: blur(10px);
+      -webkit-tap-highlight-color: transparent;
+      &.active {
+        border-color: #ffd54a;
+        background: #ffd54a;
+        color: #332700;
+      }
+      &:disabled {
+        opacity: 0.4;
+      }
+    }
   }
 }
 </style>

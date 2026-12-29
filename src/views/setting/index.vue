@@ -103,7 +103,7 @@
               当前版本：v{{ appStore.version }}（{{ appStore.lastBuildDate }}）
             </span>
             <span
-              v-if="ipcRenderer"
+              v-if="nativeUpdaterAvailable"
               class="btn"
               @click="handleDeskVersionCheck"
             >
@@ -149,6 +149,9 @@ const appStore = useAppStore();
 const cacheStore = usePiniaCacheStore();
 const showUrlModalCpt = ref(false);
 const { handleOpenExternal, handlesetAlwaysOnTop } = useIpcRendererSend();
+const nativeUpdaterAvailable = Boolean(
+  ipcRenderer || (window as any).DeskControlApp?.checkForUpdates
+);
 
 const clientList = ref<
   {
@@ -156,7 +159,23 @@ const clientList = ref<
     ext: string;
     url: string;
   }[]
->([]);
+>([
+  {
+    label: 'Windows 便携版',
+    ext: 'EXE',
+    url: 'https://github.com/2436136932/deskcontrol/releases/latest',
+  },
+  {
+    label: 'Android 手机版',
+    ext: 'APK',
+    url: 'https://github.com/2436136932/deskcontrol/releases/latest',
+  },
+  {
+    label: '全部版本',
+    ext: 'GitHub',
+    url: 'https://github.com/2436136932/deskcontrol/releases',
+  },
+]);
 
 function handleCopy(str) {
   copyToClipBoard(str);
@@ -172,43 +191,6 @@ watch(
     });
   },
   { immediate: true }
-);
-
-watch(
-  () => appStore.deskVersionInfo,
-  (newval) => {
-    if (newval) {
-      Object.keys(newval).forEach((item) => {
-        if (item.indexOf('download_linux') !== -1) {
-          const arr = item.split('_');
-          const bit = arr[2] === 'arm' ? 'arm' : `${arr[2]}bit`;
-          clientList.value.push({
-            label: `${arr[1]}(${bit})`,
-            ext: arr[3],
-            url: newval[item],
-          });
-        }
-        if (item.indexOf('download_windows') !== -1) {
-          const arr = item.split('_');
-          const bit = arr[2] === 'arm' ? 'arm' : `${arr[2]}bit`;
-          clientList.value.push({
-            label: `${arr[1]}(${bit})`,
-            ext: arr[3],
-            url: newval[item],
-          });
-        }
-        if (item.indexOf('download_macos') !== -1) {
-          const arr = item.split('_');
-          clientList.value.push({
-            label: `${arr[1]}`,
-            ext: arr[2],
-            url: newval[item],
-          });
-        }
-      });
-    }
-  },
-  { immediate: true, deep: true }
 );
 
 function jumpToDownload({ windowId, url }) {
@@ -353,6 +335,131 @@ async function handleDeskVersionCheck() {
       width: 100%;
       height: 1px;
       background-color: #ebedf1;
+    }
+  }
+}
+
+@media (max-width: 768px) {
+  .setting-wrap {
+    height: 100%;
+    background: #f4f5f8;
+    .nav {
+      display: none;
+    }
+    .container {
+      box-sizing: border-box;
+      padding: 16px 14px 24px;
+      height: 100%;
+      overflow-x: hidden;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      .hr {
+        display: none;
+      }
+      .item {
+        display: block;
+        margin-bottom: 12px;
+        padding: 16px;
+        border: 1px solid rgba(17, 24, 39, 0.04);
+        border-radius: 18px;
+        background: #fff;
+        box-shadow: 0 5px 18px rgba(17, 24, 39, 0.04);
+        .label {
+          margin: 0 0 12px;
+          width: auto;
+          color: #1f2937;
+          text-align: left;
+          font-weight: 700;
+          font-size: 16px;
+          line-height: 1.3;
+        }
+        .value {
+          color: #626a79;
+          font-size: 14px;
+          .v-item {
+            margin-bottom: 10px;
+            line-height: 1.65;
+            &:last-child {
+              margin-bottom: 0;
+            }
+            &.one,
+            &.two {
+              overflow-wrap: anywhere;
+              word-break: break-word;
+            }
+            &.one {
+              display: flex;
+              flex-wrap: wrap;
+              align-items: center;
+              gap: 10px;
+              .btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                box-sizing: border-box;
+                margin-left: auto;
+                padding: 7px 14px;
+                min-height: 38px;
+                border: 1px solid #f0cf72;
+                border-radius: 20px;
+                background: #fff9e8;
+                color: #7a5900;
+                font-size: 13px;
+                font-weight: 600;
+              }
+              .client-list {
+                display: flex;
+                flex-direction: column;
+                gap: 9px;
+                width: 100%;
+                .client-btn {
+                  box-sizing: border-box;
+                  justify-content: space-between;
+                  margin: 0;
+                  width: 100%;
+                  height: 44px;
+                  border: 1px solid #eceef3;
+                  border-radius: 11px;
+                  background: #f8f9fc;
+                  color: #303744;
+                  font-size: 14px;
+                  font-weight: 500;
+                  line-height: 42px;
+                  .name {
+                    width: auto;
+                    padding: 0 13px;
+                    text-align: left;
+                  }
+                  .ext {
+                    box-sizing: border-box;
+                    padding: 0 12px;
+                    width: auto;
+                    min-width: 52px;
+                    border-radius: 0 10px 10px 0;
+                    background: #fff2c4;
+                    color: #8b6600;
+                    font-size: 12px;
+                    font-weight: 700;
+                  }
+                }
+              }
+            }
+            &.edit {
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              box-sizing: border-box;
+              margin-top: 4px;
+              min-height: 40px;
+              border-radius: 11px;
+              background: #f7f8fb;
+              color: #4d5666;
+              font-size: 13px;
+              font-weight: 600;
+            }
+          }
+        }
+      }
     }
   }
 }

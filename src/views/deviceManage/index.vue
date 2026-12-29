@@ -99,4 +99,73 @@ function handleDelLinkDeviceList(item) {
     }
   }
 }
+
+@media (max-width: 768px) {
+  .setting-wrap {
+    height: 100%;
+    background: #f4f5f8;
+    .nav {
+      display: none;
+    }
+    .container {
+      box-sizing: border-box;
+      padding: 18px 14px 24px;
+      height: 100%;
+      overflow-x: hidden;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      .label {
+        margin: 0 3px 12px;
+        color: #1f2937;
+        font-weight: 700;
+        font-size: 18px;
+        line-height: 1.4;
+      }
+      > div:not(.label):not(.link-device-list) {
+        padding: 30px 16px;
+        border-radius: 16px;
+        background: #fff;
+        color: #9197a3;
+        text-align: center;
+        font-size: 14px;
+      }
+      .link-device-list {
+        max-height: none;
+        overflow: visible;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        .link-device-item {
+          margin-bottom: 10px;
+          padding: 0 10px 0 17px;
+          height: 58px;
+          border: 1px solid rgba(17, 24, 39, 0.04);
+          border-radius: 15px;
+          background: #fff;
+          box-shadow: 0 4px 15px rgba(17, 24, 39, 0.035);
+          &:active {
+            background: #fafafa;
+          }
+          .left {
+            color: #303744;
+            font-size: 17px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+          }
+          .right {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 44px;
+            height: 44px;
+            .del {
+              width: 17px;
+              height: 17px;
+            }
+          }
+        }
+      }
+    }
+  }
+}
 </style>
