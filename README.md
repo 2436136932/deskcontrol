@@ -77,6 +77,8 @@ DeskControl 将桌面被控端、手机 App、浏览器 H5、信令后端和 TUR
 4. 程序使用 `asInvoker`，普通用户即可运行，不需要安装或写入 Program Files。
 5. 在界面查看本机设备代码和临时密码，用手机 App 输入二者建立连接。
 
+便携版生产资源使用相对路径从 `app.asar/dist` 加载。Electron 主进程通过 `setCertificateVerifyProc` 仅固定个人云端叶证书的 SHA-256（`EC:51:AD:D2:4A:7B:35:7E:EB:37:18:01:B1:AA:DD:9D:2D:86:A5:96:29:78:DA:00:2A:44:9D:1C:60:6E:96:DA`），不要求 Windows 系统预装私有根证书；其他域名仍按系统信任链校验。服务器证书更换时必须同步更新主进程中的固定值并重新发版。
+
 ### 更新
 
 - 应用启动约 5 秒后请求 `https://api.github.com/repos/2436136932/deskcontrol/releases/latest`。

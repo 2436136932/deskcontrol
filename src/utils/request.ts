@@ -59,8 +59,13 @@ class MyAxios {
           window.$message.error('请求超时，请重试');
           return;
         }
-        const statusCode = error.response.status as number;
         const errorResponse = error.response;
+        if (!errorResponse) {
+          console.error(error.message);
+          window.$message.error(error.message);
+          return Promise.reject(error.message);
+        }
+        const statusCode = errorResponse.status as number;
         const errorResponseData = errorResponse.data;
         const whiteList = ['400', '401', '403', '404', '500'];
         if (error.response) {

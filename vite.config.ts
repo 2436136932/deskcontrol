@@ -30,7 +30,8 @@ export default defineConfig(({ mode }) => {
       }
     } else {
       if (isProduction) {
-        return 'dist';
+        // Electron 通过 loadFile 打开 dist/index.html，生产资源必须使用相对路径。
+        return './';
       } else {
         return './';
       }

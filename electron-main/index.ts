@@ -1,5 +1,6 @@
 import path from 'path';
 import fs from 'fs';
+import { X509Certificate } from 'crypto';
 import { platform } from 'process';
 
 import {
@@ -13,6 +14,7 @@ import {
   powerMonitor,
   powerSaveBlocker,
   screen,
+  session,
   shell,
 } from 'electron';
 
@@ -63,6 +65,9 @@ const RELEASE_API_URL =
   'https://api.github.com/repos/2436136932/deskcontrol/releases/latest';
 const RELEASES_PAGE =
   'https://github.com/2436136932/deskcontrol/releases/latest';
+// 仅固定 DeskControl 云端叶证书的 SHA-256；其他站点仍按系统信任链正常校验。
+const DESKCONTROL_TLS_SHA256 =
+  'EC51ADD24A7B357EEB371801B1AADD9D2D86A5962978DA002A449D1C606E96DA';
 let appUpdateCheck: Promise<Record<string, unknown>> | null = null;
 
 if (!app.isPackaged) {
@@ -1422,6 +1427,23 @@ function main() {
 }
 
 app.on('ready', () => {
+  session.defaultSession.setCertificateVerifyProc((request, callback) => {
+    try {
+      if (request.hostname === '47.103.81.212') {
+        const certificate = new X509Certificate(request.certificate.data);
+        const fingerprint = certificate.fingerprint256
+          .replace(/:/g, '')
+          .toUpperCase();
+        if (fingerprint === DESKCONTROL_TLS_SHA256) {
+          callback(0);
+          return;
+        }
+      }
+    } catch (error) {
+      console.log('固定证书校验失败', error);
+    }
+    callback(request.errorCode === 0 ? 0 : -2);
+  });
   powerMonitor.on('suspend', () => {
     windowMap.forEach((item) => {
       const windowId = item.id;
