@@ -6,8 +6,10 @@ import {
   app,
   BrowserWindow,
   desktopCapturer,
+  dialog,
   ipcMain,
   Menu,
+  net,
   powerMonitor,
   powerSaveBlocker,
   screen,
@@ -57,6 +59,11 @@ let winBounds: Electron.Rectangle | null;
 const mainWindowId = WINDOW_ID_ENUM.remote;
 const windowMap = new Map<number, BrowserWindow>();
 const appName = app.getName();
+const RELEASE_API_URL =
+  'https://api.github.com/repos/2436136932/deskcontrol/releases/latest';
+const RELEASES_PAGE =
+  'https://github.com/2436136932/deskcontrol/releases/latest';
+let appUpdateCheck: Promise<Record<string, unknown>> | null = null;
 
 if (!app.isPackaged) {
   // 本地开发时把 Electron 配置、缓存与设备信息一并留在项目目录内。
@@ -69,7 +76,144 @@ if (!app.isPackaged) {
   );
   fs.mkdirSync(localUserData, { recursive: true });
   app.setPath('userData', localUserData);
+} else if (process.env.PORTABLE_EXECUTABLE_DIR) {
+  // 便携版把配置、缓存和日志放在 exe 同级目录，避免写入系统盘用户目录。
+  try {
+    const portableUserData = path.join(
+      process.env.PORTABLE_EXECUTABLE_DIR,
+      'DeskControl-data'
+    );
+    fs.mkdirSync(portableUserData, { recursive: true });
+    app.setPath('userData', portableUserData);
+  } catch (error) {
+    console.log('便携数据目录不可写，使用系统默认目录', error);
+  }
 }
+
+function normalizeVersion(version: string) {
+  return String(version || '')
+    .trim()
+    .replace(/^v/i, '')
+    .split('-')[0];
+}
+
+function compareVersions(left: string, right: string) {
+  const a = normalizeVersion(left).split('.').map((item) => {
+    const value = parseInt(item.replace(/[^0-9].*$/, ''), 10);
+    return Number.isFinite(value) ? value : 0;
+  });
+  const b = normalizeVersion(right).split('.').map((item) => {
+    const value = parseInt(item.replace(/[^0-9].*$/, ''), 10);
+    return Number.isFinite(value) ? value : 0;
+  });
+  for (let index = 0; index < Math.max(a.length, b.length); index++) {
+    const av = a[index] || 0;
+    const bv = b[index] || 0;
+    if (av !== bv) return av > bv ? 1 : -1;
+  }
+  return 0;
+}
+
+async function checkForAppUpdate(userInitiated: boolean) {
+  if (appUpdateCheck) return appUpdateCheck;
+  appUpdateCheck = (async () => {
+    try {
+      const response = await net.fetch(RELEASE_API_URL, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': `DeskControl/${app.getVersion()}`,
+        },
+        cache: 'no-store',
+      });
+      if (!response.ok) {
+        throw new Error(`GitHub Releases API HTTP ${response.status}`);
+      }
+      const release = await response.json();
+      const current = normalizeVersion(app.getVersion());
+      const latest = normalizeVersion(release.tag_name || '');
+      if (!latest) throw new Error('发布版本号缺失');
+      const hasUpdate = compareVersions(latest, current) > 0;
+      const assets = Array.isArray(release.assets) ? release.assets : [];
+      const portableAsset =
+        assets.find(
+          (item: any) =>
+            /portable.*\.exe$/i.test(item.name || '') ||
+            /\.exe$/i.test(item.name || '')
+        ) || null;
+      const downloadUrl =
+        portableAsset?.browser_download_url ||
+        release.html_url ||
+        RELEASES_PAGE;
+      const result = {
+        ok: true,
+        hasUpdate,
+        currentVersion: current,
+        latestVersion: latest,
+        tagName: release.tag_name || `v${latest}`,
+        notes: String(release.body || '').trim(),
+        downloadUrl,
+        releaseUrl: release.html_url || RELEASES_PAGE,
+      };
+      if (hasUpdate) {
+        const notes =
+          result.notes.length > 1000
+            ? `${result.notes.slice(0, 1000)}…`
+            : result.notes;
+        const { response: action } = await dialog.showMessageBox({
+          type: 'info',
+          title: 'DeskControl 有可用更新',
+          message: `发现新版本 ${result.tagName}`,
+          detail: `当前版本 v${current}\n最新版本 v${latest}${
+            notes ? `\n\n${notes}` : ''
+          }\n\n是否前往下载新的便携版？`,
+          buttons: ['立即更新', '稍后'],
+          defaultId: 0,
+          cancelId: 1,
+          noLink: true,
+        });
+        if (action === 0) {
+          await shell.openExternal(downloadUrl);
+        }
+      } else if (userInitiated) {
+        await dialog.showMessageBox({
+          type: 'info',
+          title: '检查更新',
+          message: `当前已是最新版本 v${current}`,
+          buttons: ['确定'],
+          noLink: true,
+        });
+      }
+      return result;
+    } catch (error: any) {
+      console.log('检查更新失败', error?.message || error);
+      if (userInitiated) {
+        await dialog.showMessageBox({
+          type: 'warning',
+          title: '检查更新失败',
+          message: '暂时无法连接到 GitHub Releases',
+          detail: '请检查网络连接后重试。',
+          buttons: ['确定'],
+          noLink: true,
+        });
+      }
+      return {
+        ok: false,
+        hasUpdate: false,
+        currentVersion: normalizeVersion(app.getVersion()),
+        error: error?.message || String(error),
+      };
+    } finally {
+      appUpdateCheck = null;
+    }
+  })();
+  return appUpdateCheck;
+}
+
+ipcMain.handle(
+  IPC_EVENT.checkAppUpdate,
+  async (_event, reqData: IIpcRendererData & { data?: any }) =>
+    checkForAppUpdate(Boolean(reqData?.data?.userInitiated))
+);
 
 // 再次双击启动入口时，恢复已有主窗口，而不是留下一个看不见的后台进程。
 app.on('second-instance', () => {
@@ -1303,6 +1447,9 @@ app.on('ready', () => {
     });
   });
   main();
+  setTimeout(() => {
+    checkForAppUpdate(false);
+  }, 5000);
 });
 
 app.on('window-all-closed', () => {

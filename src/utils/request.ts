@@ -1,6 +1,6 @@
 import axios, { Axios, AxiosRequestConfig } from 'axios';
 
-import { AXIOS_BASEURL } from '@/constant';
+import { AXIOS_BASEURL, NATIVE_GATE_TOKEN } from '@/constant';
 import { useUserStore } from '@/store/user';
 import { getToken } from '@/utils/localStorage/user';
 
@@ -30,6 +30,9 @@ class MyAxios {
     // 请求拦截器
     this.instance.interceptors.request.use(
       (cfg) => {
+        if (NATIVE_GATE_TOKEN) {
+          cfg.headers['X-DeskControl-Gate'] = NATIVE_GATE_TOKEN;
+        }
         const token = getToken();
         if (token) {
           cfg.headers.Authorization = `Bearer ${token}`;

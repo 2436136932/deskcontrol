@@ -134,18 +134,6 @@ export default defineConfig(({ mode }) => {
           process.env.VUE_APP_RELEASE_PROJECT_ENV
         ),
         VUE_APP_RELEASE_PROJECT_VERSION: JSON.stringify(pkg.version),
-        PUBLIC_WS_URL: JSON.stringify(process.env.PUBLIC_WS_URL || ''),
-        PUBLIC_API_URL: JSON.stringify(process.env.PUBLIC_API_URL || ''),
-        PUBLIC_TURN_URL: JSON.stringify(process.env.PUBLIC_TURN_URL || ''),
-        PUBLIC_TURN_USERNAME: JSON.stringify(
-          process.env.PUBLIC_TURN_USERNAME || ''
-        ),
-        PUBLIC_TURN_CREDENTIAL: JSON.stringify(
-          process.env.PUBLIC_TURN_CREDENTIAL || ''
-        ),
-        PUBLIC_COOKIE_DOMAIN: JSON.stringify(
-          process.env.PUBLIC_COOKIE_DOMAIN || ''
-        ),
       },
     },
 

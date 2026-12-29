@@ -3,6 +3,10 @@ import { Key } from '@nut-tree-fork/shared';
 
 import type { BilldHtmlWebpackPluginLog } from '@/interface';
 
+const clientEnv =
+  (import.meta as ImportMeta & { env?: Record<string, string | undefined> })
+    .env || {};
+
 export const PROJECT_GITHUB = 'https://github.com/2436136932/deskcontrol';
 export const OWNER_GITHUB = 'https://github.com/2436136932';
 export const PROJECT_NAME = 'deskcontrol';
@@ -13,19 +17,11 @@ export const APP_BUILD_INFO = process.env
 
 export const NODE_ENV = process.env.NODE_ENV;
 
-// 生产环境通过 PUBLIC_TURN_* 构建变量配置自己的 Coturn。
-export const COTURN_URL =
-  process.env.NODE_ENV === 'development'
-    ? ''
-    : process.env.PUBLIC_TURN_URL || '';
-export const COTURN_USERNAME =
-  process.env.NODE_ENV === 'development'
-    ? 'deskcontrol_local_test'
-    : process.env.PUBLIC_TURN_USERNAME || '';
-export const COTURN_CREDENTIAL =
-  process.env.NODE_ENV === 'development'
-    ? 'local-test-only'
-    : process.env.PUBLIC_TURN_CREDENTIAL || '';
+// 通过 PUBLIC_TURN_* 构建变量配置自己的 Coturn；未配置时局域网直连。
+export const COTURN_URL = clientEnv.VITE_PUBLIC_TURN_URL || '';
+export const COTURN_USERNAME = clientEnv.VITE_PUBLIC_TURN_USERNAME || '';
+export const COTURN_CREDENTIAL = clientEnv.VITE_PUBLIC_TURN_CREDENTIAL || '';
+export const NATIVE_GATE_TOKEN = clientEnv.VITE_PUBLIC_NATIVE_GATE_TOKEN || '';
 
 // ======本地调试=====
 
@@ -44,21 +40,19 @@ export const COTURN_CREDENTIAL =
 // ======线上正式=====
 
 export const WEBSOCKET_URL =
-  process.env.NODE_ENV === 'development'
-    ? `ws://127.0.0.1:4300`
-    : process.env.PUBLIC_WS_URL || '';
+  clientEnv.VITE_PUBLIC_WS_URL ||
+  (process.env.NODE_ENV === 'development' ? `ws://127.0.0.1:4300` : '');
 
 export const AXIOS_BASEURL =
-  process.env.NODE_ENV === 'development'
-    ? `/api`
-    : process.env.PUBLIC_API_URL || '/api';
+  clientEnv.VITE_PUBLIC_API_URL ||
+  (process.env.NODE_ENV === 'development' ? `/api` : '/api');
 
 // ======线上正式=====
 
 export const COOKIE_DOMAIN =
   process.env.NODE_ENV === 'development'
     ? undefined
-    : process.env.PUBLIC_COOKIE_DOMAIN || undefined;
+    : clientEnv.VITE_PUBLIC_COOKIE_DOMAIN || undefined;
 
 export const THEME_COLOR = '#ffd700';
 

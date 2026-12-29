@@ -18,14 +18,14 @@
     target: [{ target: 'AppImage', arch: ['x64', 'arm64'] }],
   },
   win: {
-    artifactName: '${productName}-win-${platform}-${version}-${arch}-installer.${ext}',
+    artifactName: '${productName}-${version}-portable.${ext}',
     // highestAvailable，可用的最高权限
     // requireAdministrator，管理员权限
-    requestedExecutionLevel: 'requireAdministrator',
+    requestedExecutionLevel: 'asInvoker',
     target: [
       {
-        // portable、nsis
-        target: 'nsis',
+        // 单文件便携版，解压即用
+        target: 'portable',
         arch: ['x64'],
       },
     ],

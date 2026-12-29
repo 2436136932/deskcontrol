@@ -132,10 +132,11 @@ import {
   WEBSOCKET_URL,
   WINDOW_ID_ENUM,
 } from '@/constant';
+import { IPC_EVENT } from '@/event';
 import { useIpcRendererSend } from '@/hooks/use-ipcRendererSend';
 import { useAppStore } from '@/store/app';
 import { usePiniaCacheStore } from '@/store/cache';
-import { ipcRenderer } from '@/utils';
+import { ipcRenderer, ipcRendererInvoke } from '@/utils';
 import {
   getAxiosBaseUrl,
   getCoturnUrl,
@@ -222,6 +223,20 @@ function jumpToDownload({ windowId, url }) {
 }
 
 async function handleDeskVersionCheck() {
+  const nativeBridge = (window as any).DeskControlApp;
+  if (nativeBridge?.checkForUpdates) {
+    nativeBridge.checkForUpdates();
+    return;
+  }
+  if (ipcRenderer) {
+    await ipcRendererInvoke({
+      windowId: WINDOW_ID_ENUM.remote,
+      channel: IPC_EVENT.checkAppUpdate,
+      requestId: '',
+      data: { userInitiated: true },
+    });
+    return;
+  }
   const res = await fetchDeskVersionCheck(appStore.version);
   if (res.code === 200 && res.data) {
     appStore.updateModalInfo = res.data;

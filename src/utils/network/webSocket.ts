@@ -1,5 +1,6 @@
 import { Socket, io } from 'socket.io-client';
 
+import { NATIVE_GATE_TOKEN } from '@/constant';
 import { useNetworkStore } from '@/store/network';
 import { useUserStore } from '@/store/user';
 import {
@@ -43,6 +44,9 @@ export class WebSocketClass {
     this.url = data.url;
     this.socketIo = io(data.url, {
       transports: ['websocket'],
+      extraHeaders: NATIVE_GATE_TOKEN
+        ? { 'X-DeskControl-Gate': NATIVE_GATE_TOKEN }
+        : undefined,
       // forceBase64: true,
       // WARN 用了自定义parser之后，msrblob里面的blob文件错误
       // parser: customParser,
