@@ -37,6 +37,10 @@ async function main() {
       connectRedis(), // 连接redis
       createRedisPubSub(), // 创建redis的发布订阅
     ]);
+    const { default: accountService } = await import(
+      './service/account.service'
+    );
+    await accountService.ensureSchema();
   } catch (error) {
     console.log(chalkERROR('mysql或redis初始化失败！'));
     console.log(error);

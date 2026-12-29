@@ -4,6 +4,7 @@ import { COTURN_CREDENTIAL, COTURN_URL, COTURN_USERNAME } from '@/constant';
 import { LiveLineEnum, MediaTypeEnum } from '@/interface';
 import { AppRootState, useAppStore } from '@/store/app';
 import { useNetworkStore } from '@/store/network';
+import { usePiniaCacheStore } from '@/store/cache';
 import { WsCandidateType, WsMsgTypeEnum } from '@/types/websocket';
 
 import { getCoturnUrl } from '../localStorage/app';
@@ -537,16 +538,22 @@ export class WebRTCClass {
     }
     if (!this.peerConnection) {
       const turnUrl = getCoturnUrl() || COTURN_URL;
+      const cacheStore = usePiniaCacheStore();
+      const dynamicIce = Array.isArray(cacheStore.iceServers)
+        ? cacheStore.iceServers
+        : [];
       const iceServers =
-        this.isSRS || !turnUrl
+        this.isSRS || (!dynamicIce.length && !turnUrl)
           ? []
-          : [
-              {
-                urls: turnUrl,
-                username: COTURN_USERNAME,
-                credential: COTURN_CREDENTIAL,
-              },
-            ];
+          : dynamicIce.length
+            ? dynamicIce
+            : [
+                {
+                  urls: turnUrl,
+                  username: COTURN_USERNAME,
+                  credential: COTURN_CREDENTIAL,
+                },
+              ];
       this.peerConnection = new RTCPeerConnection({
         iceServers,
       });

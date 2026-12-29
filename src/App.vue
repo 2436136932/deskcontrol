@@ -16,11 +16,6 @@
 import { GlobalThemeOverrides, NConfigProvider } from 'naive-ui';
 import { onMounted } from 'vue';
 
-import {
-  fetchDeskVersionByVersion,
-  fetchDeskVersionCheck,
-  fetchDeskVersionLatest,
-} from '@/api/deskVersion';
 import { APP_BUILD_INFO, WINDOW_ID_ENUM } from '@/constant';
 import { useIpcRendererSend } from '@/hooks/use-ipcRendererSend';
 import { useAppStore } from '@/store/app';
@@ -46,7 +41,6 @@ onMounted(() => {
     windowId: WINDOW_ID_ENUM.remote,
     flag: cacheStore.isAlwaysOnTop,
   });
-  getClient();
   if (ipcRenderer) {
     const viteEnv = (
       import.meta as ImportMeta & { env?: Record<string, string | undefined> }
@@ -54,36 +48,9 @@ onMounted(() => {
     if (viteEnv?.VITE_OPEN_DEVTOOLS === 'true') {
       handleOpenDevTools({ windowId: WINDOW_ID_ENUM.remote });
     }
-    handleDeskVersionCheck();
   }
 });
 
-async function handleDeskVersionCheck() {
-  try {
-    const res = await fetchDeskVersionCheck(appStore.version);
-    if (res.code === 200 && res.data) {
-      appStore.updateModalInfo = res.data;
-    }
-  } catch (error) {
-    console.log(error);
-  }
-}
-
-async function getClient() {
-  try {
-    let res;
-    if (ipcRenderer) {
-      res = await fetchDeskVersionByVersion(appStore.version);
-    } else {
-      res = await fetchDeskVersionLatest();
-    }
-    if (res.code === 200 && res.data) {
-      appStore.deskVersionInfo = res.data;
-    }
-  } catch (error) {
-    console.log(error);
-  }
-}
 </script>
 
 <style lang="scss" scoped></style>

@@ -1,0 +1,557 @@
+<template>
+  <div class="admin-root">
+    <div
+      v-if="!ready"
+      class="center-card"
+    >
+      <div class="brand">DeskControl <b>管理台</b></div>
+      <div class="muted">正在连接服务器…</div>
+    </div>
+
+    <div
+      v-else-if="!token || !session.username"
+      class="center-card login-card"
+    >
+      <div class="brand">DeskControl <b>管理台</b></div>
+      <div class="muted">服务器管理端 · v1.1.0</div>
+      <template v-if="origin">
+        <label>管理员账号</label>
+        <input
+          v-model.trim="loginForm.username"
+          class="input wide"
+          autocomplete="off"
+          maxlength="32"
+        />
+        <label>密码</label>
+        <input
+          v-model="loginForm.password"
+          class="input wide"
+          type="password"
+          autocomplete="off"
+          @keyup.enter="login"
+        />
+        <button
+          class="btn primary wide-btn"
+          :disabled="busy"
+          @click="login"
+        >登录</button>
+      </template>
+      <div
+        v-if="error"
+        class="error"
+      >{{ error }}</div>
+    </div>
+
+    <div
+      v-else-if="session.mustChangePassword"
+      class="center-card login-card"
+    >
+      <div class="brand">首次登录 <b>修改初始密码</b></div>
+      <div class="muted">默认初始密码仅用于新实例初始化。修改为至少 8 位的新密码后才能进入管理台。</div>
+      <label>当前密码</label>
+      <input v-model="pwdForm.current" class="input wide" type="password" autocomplete="off" />
+      <label>新密码（8-64 位）</label>
+      <input v-model="pwdForm.next" class="input wide" type="password" autocomplete="off" />
+      <label>再次输入新密码</label>
+      <input v-model="pwdForm.confirm" class="input wide" type="password" autocomplete="off" @keyup.enter="changeInitialPassword" />
+      <button class="btn primary wide-btn" :disabled="busy" @click="changeInitialPassword">修改并进入管理台</button>
+      <button class="link-btn" @click="logout">退出登录</button>
+      <div v-if="error" class="error">{{ error }}</div>
+    </div>
+
+    <template v-else>
+      <header class="topbar">
+        <div>
+          <div class="brand">DeskControl <b>管理台</b></div>
+          <div class="muted small">{{ settings.name || serverName }} · {{ session.username }}</div>
+        </div>
+        <div class="top-actions">
+          <button class="tab" :class="{ active: tab === 'devices' }" @click="switchTab('devices')">设备管理</button>
+          <button class="tab" :class="{ active: tab === 'users' }" @click="switchTab('users')">用户管理</button>
+          <button class="tab" :class="{ active: tab === 'settings' }" @click="switchTab('settings')">服务器设置</button>
+          <button class="btn small" @click="logout">退出登录</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <div v-if="error" class="error top-error">{{ error }}</div>
+        <div class="stats">
+          <div class="stat"><span>普通用户</span><strong>{{ stats.totalUsers }}</strong></div>
+          <div class="stat"><span>可被控设备</span><strong>{{ stats.totalDevices }}</strong></div>
+          <div class="stat"><span>已登录账号的在线设备</span><strong>{{ stats.onlineDevices }}</strong></div>
+          <div class="stat"><span>注册状态</span><strong class="status-text">{{ settings.registrationEnabled ? '开放' : '关闭' }}</strong></div>
+        </div>
+
+        <section v-if="tab === 'users'">
+          <div class="section-head">
+            <div><h2>用户管理</h2><p>每个普通用户默认最多 5 台设备，可为每个账号单独设置 1-100 台。关闭注册时管理员仍可在此开户。</p></div>
+            <button class="btn primary" @click="showCreateUser = !showCreateUser">{{ showCreateUser ? '收起' : '新建用户' }}</button>
+          </div>
+          <div v-if="showCreateUser" class="inline-form">
+            <input v-model.trim="newUser.username" class="input" placeholder="用户名 3-32 位" maxlength="32" />
+            <input v-model="newUser.password" class="input" type="password" placeholder="初始密码 8-64 位" maxlength="64" />
+            <input v-model.number="newUser.deviceLimit" class="input num" type="number" min="1" max="100" placeholder="设备配额" />
+            <button class="btn primary" :disabled="busy" @click="createUser">创建用户</button>
+            <span class="muted small">用户首次登录需修改初始密码</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>用户名</th><th>状态</th><th>设备 / 配额</th><th>在线</th><th>最后登录</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr v-for="user in users" :key="user.id" :class="{ disabled: !user.status }">
+                  <td><strong>{{ user.username }}</strong><div v-if="user.mustChangePassword" class="hint">待首次改密</div></td>
+                  <td><span class="pill" :class="user.status ? 'green' : 'red'">{{ user.status ? '正常' : '已停用' }}</span></td>
+                  <td>
+                    <div class="quota">
+                      <span>{{ user.deviceCount }} /</span>
+                      <input v-model.number="user.editLimit" class="input tiny" type="number" min="1" max="100" />
+                      <button class="btn tiny" :disabled="busy" @click="saveLimit(user)">保存</button>
+                    </div>
+                  </td>
+                  <td>{{ user.onlineCount }}</td>
+                  <td class="muted">{{ user.lastLoginAt || '从未登录' }}</td>
+                  <td class="actions">
+                    <button class="btn tiny" :disabled="busy" @click="toggleUser(user)">{{ user.status ? '停用' : '启用' }}</button>
+                    <button class="btn tiny" :disabled="busy" @click="openResetPassword(user)">重置密码</button>
+                    <button class="btn tiny danger" :disabled="busy" @click="deleteUser(user)">删除</button>
+                  </td>
+                </tr>
+                <tr v-if="!users.length"><td colspan="6" class="empty">暂无用户</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-if="resetUser" class="reset-box">
+            <strong>重置 {{ resetUser.username }} 的密码</strong>
+            <div class="row">
+              <input v-model="resetPasswordValue" class="input" type="password" placeholder="新初始密码 8-64 位" maxlength="64" />
+              <button class="btn primary" :disabled="busy" @click="confirmResetPassword">确认重置</button>
+              <button class="btn" @click="resetUser = null">取消</button>
+            </div>
+            <div class="muted small">重置后该用户已有登录会话会失效，下次登录须修改密码。</div>
+          </div>
+        </section>
+
+        <section v-if="tab === 'devices'">
+          <div class="section-head">
+            <div><h2>设备管理</h2><p>包括用户设备与未登录账号的匿名临时被控设备。停用后自有连接和临时协助都会失效；踢下线默认冷却 30 秒。</p></div>
+            <button class="btn" :disabled="busy" @click="refreshAll">刷新</button>
+          </div>
+          <div class="filters">
+            <input v-model.trim="deviceSearch" class="input" placeholder="搜索设备名称、代码或所属账号" />
+            <select v-model="deviceScope" class="input">
+              <option value="all">全部设备</option>
+              <option value="owned">已归属账号</option>
+              <option value="anonymous">匿名临时设备</option>
+            </select>
+          </div>
+          <div class="device-grid">
+            <article v-for="dev in filteredDevices" :key="dev.uuid" class="device-card" :class="{ off: !dev.enabled }">
+              <div class="device-top">
+                <div class="device-kind">{{ dev.platform === 'android' ? 'A' : 'W' }}</div>
+                <div class="device-title">
+                  <h3>{{ dev.name || dev.remark || '未命名设备' }}</h3>
+                  <div class="code">{{ dev.uuid }} · {{ dev.platform === 'android' ? 'Android' : 'Windows' }} <span v-if="dev.appVersion">· v{{ dev.appVersion }}</span></div>
+                </div>
+                <span class="pill" :class="dev.enabled ? (dev.online ? 'green' : 'gray') : 'red'">{{ !dev.enabled ? '已停用' : dev.online ? '临时在线' : '离线' }}</span>
+              </div>
+              <div class="device-owner">
+                所属账号：<b>{{ dev.ownerUsername || '匿名（未登录）' }}</b>
+                <span v-if="dev.ownerUsername" class="small muted"> · 账号在线状态 {{ dev.accountOnline ? '在线' : '离线' }}</span>
+              </div>
+              <div class="device-meta">
+                临时密码规则：{{ ruleLabel(dev.tempRule, dev.tempIntervalMinutes) }} · 最近更新时间：{{ dev.tempUpdatedAt || '—' }}
+              </div>
+              <div class="device-actions">
+                <button class="btn tiny" :disabled="busy" @click="toggleDevice(dev)">{{ dev.enabled ? '停用设备' : '启用设备' }}</button>
+                <button class="btn tiny" :disabled="busy" @click="kickDevice(dev)">踢下线</button>
+                <button class="btn tiny" :disabled="busy" @click="renameDevice(dev)">重命名</button>
+                <button class="btn tiny danger" :disabled="busy" @click="deleteDevice(dev)">删除身份</button>
+              </div>
+            </article>
+            <div v-if="!filteredDevices.length" class="empty card-empty">没有符合条件的设备</div>
+          </div>
+        </section>
+
+        <section v-if="tab === 'settings'">
+          <div class="section-head">
+            <div><h2>服务器设置</h2><p>这些设置只属于当前服务器实例，不与其他服务器同步。</p></div>
+          </div>
+          <div class="setting-card">
+            <div class="setting-row">
+              <div><strong>开放普通用户注册</strong><p>开启后任何能访问本服务器的人都可以用用户名和密码注册，无需审核。关闭后由管理员在用户管理中开户。</p></div>
+              <button class="switch" :class="{ on: settings.registrationEnabled }" :disabled="busy" @click="toggleRegistration"><span></span></button>
+            </div>
+            <div class="setting-row">
+              <div><strong>服务器显示名称</strong><p>显示在客户端和登录页，便于用户区分多个服务器。</p></div>
+              <div class="row"><input v-model.trim="serverNameEdit" class="input" maxlength="32" /><button class="btn primary" :disabled="busy" @click="saveServerName">保存</button></div>
+            </div>
+            <div class="setting-info">
+              <div><span>服务器 ID</span><code>{{ settings.serverId }}</code></div>
+              <div><span>协议版本</span><code>v{{ settings.apiVersion }}</code></div>
+              <div><span>可被控平台</span><code>Windows / Android</code></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </template>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue';
+
+import {
+  adminOrigin,
+  adminRequest,
+  setAdminToken,
+  getAdminToken,
+} from '@/api/admin';
+import { discoverServer } from '@/api/account';
+
+const ready = ref(false);
+const busy = ref(false);
+const error = ref('');
+const origin = ref('');
+const token = ref(getAdminToken());
+const session = reactive({ username: '', mustChangePassword: false });
+const settings = reactive<any>({ name: '', serverId: '', apiVersion: '', registrationEnabled: false });
+const serverName = ref('');
+const serverNameEdit = ref('');
+const loginForm = reactive({ username: '', password: '' });
+const pwdForm = reactive({ current: '', next: '', confirm: '' });
+const tab = ref<'devices' | 'users' | 'settings'>('devices');
+const users = ref<any[]>([]);
+const devices = ref<any[]>([]);
+const stats = reactive({ totalUsers: 0, totalDevices: 0, onlineDevices: 0 });
+const showCreateUser = ref(false);
+const newUser = reactive({ username: '', password: '', deviceLimit: 5 });
+const resetUser = ref<any>(null);
+const resetPasswordValue = ref('');
+const deviceSearch = ref('');
+const deviceScope = ref<'all' | 'owned' | 'anonymous'>('all');
+
+const filteredDevices = computed(() => {
+  const q = deviceSearch.value.toLowerCase();
+  return devices.value.filter((d) => {
+    if (deviceScope.value === 'owned' && !d.ownerId) return false;
+    if (deviceScope.value === 'anonymous' && d.ownerId) return false;
+    if (!q) return true;
+    return `${d.name} ${d.remark || ''} ${d.uuid} ${d.ownerUsername || ''}`.toLowerCase().includes(q);
+  });
+});
+
+function err(e: any) {
+  error.value = e?.message || '操作失败';
+  if (e?.status === 401) {
+    token.value = '';
+    setAdminToken('');
+    session.username = '';
+  }
+}
+
+async function login() {
+  if (!origin.value) return;
+  error.value = '';
+  busy.value = true;
+  try {
+    const data = await adminRequest('/auth/login', {
+      method: 'POST',
+      body: loginForm,
+      token: '',
+      origin: origin.value,
+    });
+    token.value = data.token;
+    setAdminToken(data.token);
+    session.username = data.username;
+    session.mustChangePassword = Boolean(data.mustChangePassword);
+    loginForm.password = '';
+    if (!session.mustChangePassword) await refreshAll();
+  } catch (e) {
+    err(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function changeInitialPassword() {
+  error.value = '';
+  if (pwdForm.next !== pwdForm.confirm) {
+    error.value = '两次输入的新密码不一致';
+    return;
+  }
+  busy.value = true;
+  try {
+    await adminRequest('/auth/password', {
+      method: 'PUT',
+      body: { currentPassword: pwdForm.current, newPassword: pwdForm.next },
+    });
+    session.mustChangePassword = false;
+    pwdForm.current = '';
+    pwdForm.next = '';
+    pwdForm.confirm = '';
+    await refreshAll();
+  } catch (e) {
+    err(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function logout() {
+  try {
+    if (token.value) await adminRequest('/auth/logout', { method: 'POST', body: {} });
+  } catch (e) {
+    // 会话已过期时直接清理本地登录状态。
+  }
+  token.value = '';
+  setAdminToken('');
+  session.username = '';
+  session.mustChangePassword = false;
+  users.value = [];
+  devices.value = [];
+  loginForm.username = '';
+  loginForm.password = '';
+}
+
+async function refreshAll() {
+  error.value = '';
+  try {
+    const [settingsData, usersData, devicesData] = await Promise.all([
+      adminRequest('/settings'),
+      adminRequest('/users'),
+      adminRequest('/devices'),
+    ]);
+    Object.assign(settings, settingsData);
+    serverNameEdit.value = settings.name;
+    users.value = (usersData.users || []).map((u: any) => ({ ...u, editLimit: u.deviceLimit }));
+    devices.value = devicesData.devices || [];
+    Object.assign(stats, usersData.stats || {});
+    stats.totalDevices = devices.value.length;
+  } catch (e) {
+    err(e);
+  }
+}
+
+async function switchTab(next: typeof tab.value) {
+  tab.value = next;
+  await refreshAll();
+}
+
+async function runAction(fn: () => Promise<any>, success: string) {
+  busy.value = true;
+  error.value = '';
+  try {
+    await fn();
+    if (success && (window as any).$message) (window as any).$message.success(success);
+    await refreshAll();
+  } catch (e) {
+    err(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+function createUser() {
+  return runAction(async () => {
+    await adminRequest('/users', { method: 'POST', body: newUser });
+    newUser.username = '';
+    newUser.password = '';
+    newUser.deviceLimit = 5;
+    showCreateUser.value = false;
+  }, '用户已创建');
+}
+
+function saveLimit(user: any) {
+  return runAction(() => adminRequest(`/users/${user.id}`, { method: 'PUT', body: { deviceLimit: user.editLimit } }), '设备配额已更新');
+}
+
+function toggleUser(user: any) {
+  return runAction(() => adminRequest(`/users/${user.id}`, { method: 'PUT', body: { status: user.status ? 0 : 1 } }), user.status ? '用户已停用' : '用户已启用');
+}
+
+function openResetPassword(user: any) {
+  resetUser.value = user;
+  resetPasswordValue.value = '';
+}
+
+function confirmResetPassword() {
+  return runAction(async () => {
+    await adminRequest(`/users/${resetUser.value.id}/password`, { method: 'PUT', body: { newPassword: resetPasswordValue.value } });
+    resetUser.value = null;
+    resetPasswordValue.value = '';
+  }, '密码已重置');
+}
+
+function deleteUser(user: any) {
+  if (!window.confirm(`删除用户“${user.username}”？其登录会话会立即失效，名下设备释放为匿名临时设备。`)) return;
+  return runAction(() => adminRequest(`/users/${user.id}`, { method: 'DELETE' }), '用户已删除');
+}
+
+function toggleDevice(dev: any) {
+  return runAction(() => adminRequest(`/devices/${encodeURIComponent(dev.uuid)}`, { method: 'PUT', body: { enabled: !dev.enabled } }), dev.enabled ? '设备已停用并断开' : '设备已启用');
+}
+
+function kickDevice(dev: any) {
+  return runAction(() => adminRequest(`/devices/${encodeURIComponent(dev.uuid)}/kick`, { method: 'POST', body: {} }), '设备已踢下线，30 秒内不允许重新上线');
+}
+
+async function renameDevice(dev: any) {
+  const name = window.prompt('输入新的设备名称（1-32 个字符）', dev.name || '');
+  if (name === null) return;
+  busy.value = true;
+  try {
+    await adminRequest(`/devices/${encodeURIComponent(dev.uuid)}`, { method: 'PUT', body: { name } });
+    await refreshAll();
+  } catch (e) {
+    err(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+function deleteDevice(dev: any) {
+  if (!window.confirm(`删除设备身份 ${dev.uuid}？该设备下次启动客户端时会重新生成身份；已有登录会话会断开。`)) return;
+  return runAction(() => adminRequest(`/devices/${encodeURIComponent(dev.uuid)}`, { method: 'DELETE' }), '设备身份已删除');
+}
+
+function toggleRegistration() {
+  return runAction(() => adminRequest('/settings', { method: 'PUT', body: { registrationEnabled: !settings.registrationEnabled } }), settings.registrationEnabled ? '已关闭注册' : '已开放注册');
+}
+
+function saveServerName() {
+  return runAction(() => adminRequest('/settings', { method: 'PUT', body: { name: serverNameEdit.value } }), '服务器名称已保存');
+}
+
+function ruleLabel(rule: string, minutes: number) {
+  if (rule === 'after_connect') return '每次成功连接后';
+  if (rule === 'timed') return `每 ${minutes} 分钟`;
+  return '手动更新';
+}
+
+async function initialize() {
+  ready.value = false;
+  error.value = '';
+  origin.value = adminOrigin();
+  try {
+    if (origin.value) {
+      const info = await discoverServer(origin.value);
+      serverName.value = info.name;
+      Object.assign(settings, info);
+      if (token.value) {
+        try {
+          const me = await adminRequest('/auth/session');
+          session.username = me.username;
+          session.mustChangePassword = Boolean(me.mustChangePassword);
+          if (!session.mustChangePassword) await refreshAll();
+        } catch (e: any) {
+          if (e?.status === 401) {
+            token.value = '';
+            setAdminToken('');
+          } else throw e;
+        }
+      }
+    }
+  } catch (e) {
+    err(e);
+  } finally {
+    ready.value = true;
+  }
+}
+
+onMounted(initialize);
+</script>
+
+<style>
+html,body,#app { margin:0; min-height:100%; }
+body { background:#11120f; }
+</style>
+
+<style scoped lang="scss">
+.admin-root { min-height:100vh; padding:24px; box-sizing:border-box; background:radial-gradient(circle at 15% 0%, #2b2717 0, #141510 36%, #0d0e0c 100%); color:#ece9dc; font-family:Inter,"PingFang SC","Microsoft YaHei",sans-serif; }
+.center-card { box-sizing:border-box; max-width:430px; margin:9vh auto 0; padding:28px; border:1px solid rgba(255,220,90,.16); border-radius:16px; background:rgba(29,30,24,.94); box-shadow:0 20px 60px rgba(0,0,0,.28); }
+.brand { font-size:21px; font-weight:500; letter-spacing:.3px; color:#fff7d8; }
+.brand b { color:#ffd94f; }
+.muted { color:#8e907f; font-size:13px; line-height:1.6; }
+.small { font-size:12px; }
+.center-card label { display:block; margin:14px 0 5px; color:#a5a694; font-size:12px; }
+.input { box-sizing:border-box; min-width:0; height:38px; padding:0 11px; border:1px solid rgba(255,255,255,.13); border-radius:8px; outline:none; background:#171813; color:#f2efdf; font-size:14px; }
+.input:focus { border-color:#d9b43a; }
+.input.wide { width:100%; }
+.row { display:flex; gap:8px; align-items:center; }
+.row .input { flex:1; }
+.btn { flex-shrink:0; height:36px; padding:0 13px; border:1px solid rgba(255,255,255,.15); border-radius:8px; background:#25261e; color:#e5e1ce; font-size:13px; cursor:pointer; }
+.btn:hover:not(:disabled) { border-color:rgba(255,217,79,.5); }
+.btn:disabled { opacity:.45; cursor:not-allowed; }
+.btn.primary { border-color:#ebc747; background:linear-gradient(180deg,#ffe271,#eec032); color:#302706; font-weight:700; }
+.btn.small { height:31px; font-size:12px; }
+.btn.tiny { height:27px; padding:0 8px; border-radius:6px; font-size:12px; }
+.btn.danger { color:#ff8b7b; }
+.wide-btn { width:100%; margin-top:18px; height:40px; }
+.login-card .btn.primary.wide { width:100%; }
+.server-badge { margin-top:10px; padding:7px 9px; border-radius:7px; background:rgba(255,216,79,.08); color:#c9b367; font-size:12px; word-break:break-all; }
+.link-btn { margin-top:12px; padding:0; border:0; background:transparent; color:#969785; cursor:pointer; }
+.error { margin-top:12px; padding:9px 11px; border-radius:8px; background:rgba(255,96,75,.12); color:#ff9d90; font-size:13px; line-height:1.5; }
+.topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; padding:2px 4px 18px; border-bottom:1px solid rgba(255,255,255,.08); }
+.top-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.tab { height:34px; padding:0 13px; border:0; border-radius:8px; background:transparent; color:#999b88; font-size:13px; cursor:pointer; }
+.tab.active { background:rgba(255,217,79,.12); color:#ffdc62; }
+.content { max-width:1280px; margin:0 auto; }
+.stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-top:22px; }
+.stat { padding:16px 18px; border:1px solid rgba(255,255,255,.08); border-radius:12px; background:rgba(29,30,24,.72); }
+.stat span { display:block; color:#8f927f; font-size:12px; }
+.stat strong { display:block; margin-top:7px; color:#fff2bb; font-size:29px; font-weight:600; }
+.stat strong.status-text { font-size:23px; }
+section { margin-top:26px; }
+.section-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:14px; }
+h2 { margin:0; font-size:19px; font-weight:600; }
+.section-head p { margin:5px 0 0; color:#8f927f; font-size:12px; line-height:1.65; max-width:780px; }
+.inline-form { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px; padding:12px; border:1px solid rgba(255,255,255,.08); border-radius:10px; background:rgba(30,31,24,.7); }
+.inline-form .num { width:100px; }
+.table-wrap { overflow-x:auto; border:1px solid rgba(255,255,255,.08); border-radius:12px; background:rgba(25,26,20,.76); }
+table { width:100%; border-collapse:collapse; min-width:800px; }
+th { padding:11px 12px; color:#8f927f; font-size:11px; font-weight:600; text-align:left; letter-spacing:.3px; border-bottom:1px solid rgba(255,255,255,.08); }
+td { padding:11px 12px; color:#d3d1c1; font-size:13px; border-bottom:1px solid rgba(255,255,255,.05); vertical-align:middle; }
+tr:last-child td { border-bottom:0; }
+tr.disabled td { opacity:.62; }
+.hint { margin-top:3px; color:#e1b747; font-size:11px; }
+.pill { display:inline-block; padding:3px 8px; border-radius:99px; font-size:11px; font-style:normal; }
+.pill.green { background:rgba(80,200,120,.13); color:#81d79e; }
+.pill.gray { background:rgba(255,255,255,.07); color:#989b8c; }
+.pill.red { background:rgba(255,100,80,.13); color:#ff9285; }
+.quota { display:flex; align-items:center; gap:5px; }
+.input.tiny { width:64px; height:28px; padding:0 6px; font-size:12px; }
+.actions { white-space:nowrap; }
+.actions .btn { margin-right:3px; }
+.empty { padding:26px !important; color:#868978 !important; text-align:center; }
+.card-empty { grid-column:1/-1; padding:30px; border:1px dashed rgba(255,255,255,.12); border-radius:12px; }
+.reset-box { margin-top:12px; padding:14px; border:1px solid rgba(255,217,79,.2); border-radius:10px; background:rgba(255,217,79,.04); }
+.reset-box .row { margin:9px 0 5px; }
+.filters { display:flex; gap:8px; margin-bottom:14px; }
+.filters .input { min-width:190px; }
+.device-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.device-card { padding:15px; border:1px solid rgba(255,255,255,.09); border-radius:12px; background:rgba(29,30,24,.78); }
+.device-card.off { opacity:.62; }
+.device-top { display:flex; align-items:center; gap:10px; }
+.device-kind { display:grid; place-items:center; flex-shrink:0; width:38px; height:38px; border-radius:9px; background:#ffdb58; color:#2b2100; font-weight:800; }
+.device-title { flex:1; min-width:0; }
+.device-title h3 { margin:0; overflow:hidden; color:#f0ecd6; font-size:15px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
+.code { margin-top:3px; color:#8e917e; font-size:11px; word-break:break-all; }
+.device-owner { margin-top:11px; color:#afb09e; font-size:12px; }
+.device-meta { margin-top:5px; color:#777a6b; font-size:11px; line-height:1.5; }
+.device-actions { display:flex; gap:5px; margin-top:11px; flex-wrap:wrap; }
+.setting-card { border:1px solid rgba(255,255,255,.09); border-radius:12px; background:rgba(29,30,24,.78); padding:2px 18px; }
+.setting-row { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:17px 0; border-bottom:1px solid rgba(255,255,255,.07); }
+.setting-row strong { font-size:14px; }
+.setting-row p { margin:4px 0 0; color:#8d907d; font-size:12px; line-height:1.6; max-width:600px; }
+.switch { position:relative; flex-shrink:0; width:46px; height:26px; padding:0; border:0; border-radius:99px; background:#3b3d33; cursor:pointer; }
+.switch span { position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#b2b3a3; transition:.2s; }
+.switch.on { background:#d7ad26; }
+.switch.on span { left:23px; background:#251d04; }
+.setting-info { display:grid; gap:8px; padding:15px 0; color:#8e917e; font-size:12px; }
+.setting-info div { display:flex; gap:10px; flex-wrap:wrap; }
+.setting-info span { width:90px; color:#777a69; }
+code { font-family:Consolas,monospace; color:#cfbf78; word-break:break-all; }
+.top-error { margin-top:14px; }
+@media(max-width:820px){ .admin-root{padding:15px;} .stats{grid-template-columns:repeat(2,1fr);} .device-grid{grid-template-columns:1fr;} .content{max-width:none;} }
+@media(max-width:520px){ .center-card{padding:20px;margin-top:4vh;} .stats{gap:8px;} .stat{padding:12px;} .stat strong{font-size:23px;} .setting-row{align-items:flex-start;flex-direction:column;} .filters{flex-direction:column;} .filters .input{width:100%;} .topbar{align-items:flex-start;flex-direction:column;} }
+</style>

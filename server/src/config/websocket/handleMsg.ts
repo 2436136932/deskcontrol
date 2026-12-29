@@ -25,6 +25,7 @@ import deskUserController from '@/controller/deskUser.controller';
 import liveController from '@/controller/live.controller';
 import liveRoomController from '@/controller/liveRoom.controller';
 import redisController from '@/controller/redis.controller';
+import deskUserModel from '@/model/deskUser.model';
 import userLiveRoomController from '@/controller/userLiveRoom.controller';
 import wsMessageController from '@/controller/wsMessage.controller';
 import { initUser } from '@/init/initUser';
@@ -57,6 +58,7 @@ import {
 import { strSlice } from '@/utils';
 import { chalkERROR, chalkWARN } from '@/utils/chalkTip';
 import { mp4PushRtmp, webmToMp4 } from '@/utils/process';
+import accountService from '@/service/account.service';
 
 export async function handleWsJoin(args: {
   io: Server;
@@ -171,6 +173,20 @@ export async function handleWsBilldDeskUpdateUser(args: {
   try {
     const { socket, data } = args;
     if (data.data.deskUserUuid) {
+      if (await accountService.isDeviceBlocked(data.data.deskUserUuid)) {
+        return;
+      }
+      const deskUser: any = await deskUserModel.findOne({
+        where: { uuid: data.data.deskUserUuid },
+      });
+      if (!deskUser || deskUser.status !== 1 || deskUser.password !== data.data.deskUserPassword) {
+        // 管理端停用的设备不再续期在线键，重新启用后下一次心跳自动恢复。
+        await redisController.del({
+          prefix: REDIS_PREFIX.deskUserUuid,
+          key: data.data.deskUserUuid,
+        });
+        return;
+      }
       await redisController.setExVal({
         prefix: REDIS_PREFIX.deskUserUuid,
         exp: 10,
@@ -672,6 +688,18 @@ export async function handleWsBilldDeskJoin(args: {
     console.log(chalkERROR('roomId为空'));
     return;
   }
+  if (
+    !data?.data?.deskUserUuid ||
+    !data?.data?.deskUserPassword ||
+    (await accountService.isDeviceBlocked(data.data.deskUserUuid))
+  ) {
+    return;
+  }
+  const joinedIdentity = await deskUserController.common.login({
+    uuid: data.data.deskUserUuid,
+    password: data.data.deskUserPassword,
+  });
+  if (!joinedIdentity) return;
   socket.join(roomId);
   console.log(chalkWARN(`${socket.id}进入房间号:${roomId}`));
   await redisController.setExVal({
@@ -812,6 +840,7 @@ export async function handleWsBilldDeskStartRemote(args: {
     });
     return;
   }
+  await accountService.afterTempConnectionSuccess(data.data.remoteDeskUserUuid);
   socketEmit<WsBilldDeskStartRemoteResult['data']>({
     roomId: data.data.roomId,
     socket,

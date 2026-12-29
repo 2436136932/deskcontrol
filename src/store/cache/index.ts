@@ -10,11 +10,18 @@ export type PiniaCacheRootState = {
     remoteDeskUserPassword: string;
   }[];
   isAlwaysOnTop: boolean;
+  closeAction: 'minimize' | 'quit';
+  autoStart: boolean;
+  androidHostEnabled: boolean;
   hidePwd: boolean;
   deskUserUuid: string;
   deskUserPassword: string;
+  deviceHostToken: string;
+  ownerBound: boolean;
+  iceServers: any[];
   remoteDeskUserUuid: string;
   remoteDeskUserPassword: string;
+  remoteTargetPlatform: string;
 };
 
 export const usePiniaCacheStore = defineStore(`${LS_KEY_PREFIX}pinia-cache`, {
@@ -27,11 +34,18 @@ export const usePiniaCacheStore = defineStore(`${LS_KEY_PREFIX}pinia-cache`, {
       volume: 70,
       linkDeviceList: [],
       isAlwaysOnTop: false,
+      closeAction: 'minimize',
+      autoStart: false,
+      androidHostEnabled: false,
       hidePwd: false,
       deskUserUuid: '',
       deskUserPassword: '',
+      deviceHostToken: '',
+      ownerBound: false,
+      iceServers: [],
       remoteDeskUserUuid: '',
       remoteDeskUserPassword: '',
+      remoteTargetPlatform: '',
     };
   },
   actions: {},

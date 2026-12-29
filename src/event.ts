@@ -38,6 +38,9 @@ export const IPC_EVENT = {
   shellOpenExternal: 'shellOpenExternal',
   globalShortcut: 'globalShortcut',
   getPlatform: 'getPlatform',
+  getHostName: 'getHostName',
+  getAutoStart: 'getAutoStart',
+  setAutoStart: 'setAutoStart',
   checkAppUpdate: 'checkAppUpdate',
 
   response_commonTest: 'response_commonTest',

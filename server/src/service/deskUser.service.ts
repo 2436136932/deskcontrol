@@ -90,6 +90,7 @@ class DeskUserService {
       where: {
         uuid,
         password,
+        status: 1,
       },
     });
     return result;

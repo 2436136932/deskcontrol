@@ -1,0 +1,43 @@
+{
+	admin off
+	auto_https off
+}
+
+:8443 {
+	tls /certs/server.crt /certs/server.key
+	encode zstd gzip
+	route {
+		header {
+			Strict-Transport-Security "max-age=31536000"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "no-referrer"
+			-Server
+		}
+		handle /deskcontrol-root-ca.crt {
+			root * /certs
+			file_server
+		}
+		handle_path /api/* {
+			reverse_proxy backend:4300 {
+				header_up X-Forwarded-Proto "https"
+				header_up X-Real-IP {remote_host}
+			}
+		}
+		handle /socket.io/* {
+			reverse_proxy backend:4300 {
+				header_up X-Forwarded-Proto "https"
+				header_up X-Real-IP {remote_host}
+			}
+		}
+		handle {
+			root * /srv/deskcontrol
+			try_files {path} /index.html
+			file_server
+		}
+	}
+	log {
+		output stdout
+		format console
+	}
+}

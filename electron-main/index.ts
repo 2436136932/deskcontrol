@@ -1,6 +1,6 @@
-import path from 'path';
-import fs from 'fs';
 import { X509Certificate } from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { platform } from 'process';
 
 import {
@@ -19,6 +19,7 @@ import {
 } from 'electron';
 
 import { IPC_EVENT } from '../src/event';
+import { NATIVE_GATE_TOKEN } from '../src/native-gate';
 import { WINDOW_ID_ENUM } from '../src/pure-constant';
 
 import type { nutjsTs } from './types';
@@ -56,7 +57,7 @@ if (!app.requestSingleInstanceLock()) {
   process.exit(0);
 }
 
-const windowNormalParams = { width: 800, height: 500 };
+const windowNormalParams = { width: 1100, height: 720 };
 let winBounds: Electron.Rectangle | null;
 const mainWindowId = WINDOW_ID_ENUM.remote;
 const windowMap = new Map<number, BrowserWindow>();
@@ -103,15 +104,19 @@ function normalizeVersion(version: string) {
 }
 
 function compareVersions(left: string, right: string) {
-  const a = normalizeVersion(left).split('.').map((item) => {
-    const value = parseInt(item.replace(/[^0-9].*$/, ''), 10);
-    return Number.isFinite(value) ? value : 0;
-  });
-  const b = normalizeVersion(right).split('.').map((item) => {
-    const value = parseInt(item.replace(/[^0-9].*$/, ''), 10);
-    return Number.isFinite(value) ? value : 0;
-  });
-  for (let index = 0; index < Math.max(a.length, b.length); index++) {
+  const a = normalizeVersion(left)
+    .split('.')
+    .map((item) => {
+      const value = parseInt(item.replace(/[^0-9].*$/, ''), 10);
+      return Number.isFinite(value) ? value : 0;
+    });
+  const b = normalizeVersion(right)
+    .split('.')
+    .map((item) => {
+      const value = parseInt(item.replace(/[^0-9].*$/, ''), 10);
+      return Number.isFinite(value) ? value : 0;
+    });
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
     const av = a[index] || 0;
     const bv = b[index] || 0;
     if (av !== bv) return av > bv ? 1 : -1;
@@ -119,7 +124,7 @@ function compareVersions(left: string, right: string) {
   return 0;
 }
 
-async function checkForAppUpdate(userInitiated: boolean) {
+function checkForAppUpdate(userInitiated: boolean) {
   if (appUpdateCheck) return appUpdateCheck;
   appUpdateCheck = (async () => {
     try {
@@ -216,7 +221,7 @@ async function checkForAppUpdate(userInitiated: boolean) {
 
 ipcMain.handle(
   IPC_EVENT.checkAppUpdate,
-  async (_event, reqData: IIpcRendererData & { data?: any }) =>
+  (_event, reqData: IIpcRendererData & { data?: any }) =>
     checkForAppUpdate(Boolean(reqData?.data?.userInitiated))
 );
 
@@ -269,6 +274,8 @@ async function createWindow({
     icon: path.join(__dirname, '../public/favicon.ico'),
     webPreferences: {
       devTools: true,
+      // 最小化到任务栏时保持信令心跳和远程控制能力。
+      backgroundThrottling: false,
       // nodeIntegration: true, // 在网页中集成Node
       preload: path.join(__dirname, 'preload.mjs'),
     },
@@ -345,10 +352,11 @@ function main() {
   const mainWindow = new BrowserWindow({
     width: windowNormalParams.width,
     height: windowNormalParams.height,
-    minWidth: windowNormalParams.width,
-    minHeight: windowNormalParams.height,
-    maxWidth: windowNormalParams.width,
-    maxHeight: windowNormalParams.height,
+    minWidth: 760,
+    minHeight: 560,
+    resizable: true,
+    maximizable: true,
+    fullscreenable: true,
     // 隐藏菜单栏
     autoHideMenuBar: true,
     webPreferences: {
@@ -491,6 +499,49 @@ function main() {
   });
 
   ipcMain.handle(
+    IPC_EVENT.getHostName,
+    (_event, reqData: IIpcRendererData) => {
+      let hostname = '';
+      try {
+        hostname = require('os').hostname();
+      } catch (error) {
+        console.log(error);
+      }
+      return { requestId: reqData?.requestId, data: { hostname }, code: 0 };
+    }
+  );
+
+  ipcMain.handle(
+    IPC_EVENT.getAutoStart,
+    (_event, reqData: IIpcRendererData) => {
+      try {
+        const enabled = Boolean(app.getLoginItemSettings().openAtLogin);
+        return { requestId: reqData?.requestId, data: { enabled }, code: 0 };
+      } catch (error: any) {
+        return { requestId: reqData?.requestId, data: { enabled: false }, msg: error?.message, code: 1 };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_EVENT.setAutoStart,
+    (_event, reqData: IIpcRendererData) => {
+      try {
+        const enabled = Boolean(reqData?.data?.enabled);
+        if (!app.isPackaged || platform !== 'win32') {
+          return { requestId: reqData?.requestId, data: { enabled: false }, msg: '仅打包后的 Windows 程序支持开机自启动', code: 1 };
+        }
+        const executable = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+        app.setLoginItemSettings({ openAtLogin: enabled, path: executable, args: [] });
+        const actual = Boolean(app.getLoginItemSettings().openAtLogin);
+        return { requestId: reqData?.requestId, data: { enabled: actual }, code: 0 };
+      } catch (error: any) {
+        return { requestId: reqData?.requestId, data: { enabled: false }, msg: error?.message, code: 1 };
+      }
+    }
+  );
+
+  ipcMain.handle(
     IPC_EVENT.shellOpenExternal,
     async (_event, reqData: IIpcRendererData) => {
       console.log(`electron收到${IPC_EVENT.shellOpenExternal}`, reqData);
@@ -601,7 +652,13 @@ function main() {
     const { data } = reqData;
     const { windowId } = data;
     const win = windowMap.get(windowId);
-    win?.maximize();
+    if (!win || win.isDestroyed()) return;
+    if (data.maximized === true) {
+      win.maximize();
+    } else {
+      win.unmaximize();
+      if (win.isMaximized()) win.restore();
+    }
   });
 
   ipcMain.on(
@@ -1444,6 +1501,23 @@ app.on('ready', () => {
     }
     callback(request.errorCode === 0 ? 0 : -2);
   });
+  // Chromium 的原生 WebSocket 不接受渲染器 extraHeaders；在会话层为云端 API 与
+  // Socket.IO 握手统一附加原生令牌，手机 H5 仍走 Caddy Basic 认证。
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    {
+      urls: ['https://47.103.81.212:8443/*', 'wss://47.103.81.212:8443/*'],
+    },
+    (details, callback) => {
+      const headers = { ...details.requestHeaders };
+      if (
+        NATIVE_GATE_TOKEN &&
+        /\/api(?:\/|$)|\/socket\.io\//.test(details.url)
+      ) {
+        headers['X-DeskControl-Gate'] = NATIVE_GATE_TOKEN;
+      }
+      callback({ requestHeaders: headers });
+    }
+  );
   powerMonitor.on('suspend', () => {
     windowMap.forEach((item) => {
       const windowId = item.id;

@@ -62,7 +62,8 @@ const frontendWhiteList = [
 ];
 
 // 全局白名单
-const globalWhiteList = ['/init/'];
+// /admin/ 只由回环后端提供，公网访问必须先通过 Caddy Basic 入口认证或 Electron 原生令牌。
+const globalWhiteList = ['/init/', '/admin/', '/dc/'];
 
 // 允许频繁请求的路径白名单
 const frequentlyWhiteList = [];

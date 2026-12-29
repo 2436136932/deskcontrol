@@ -34,6 +34,10 @@ const model = sequelize.define<DeskUserModel>(
     status: {
       type: DataTypes.INTEGER,
     },
+    remark: {
+      type: DataTypes.STRING(64),
+      defaultValue: '',
+    },
   },
   {
     paranoid: true,

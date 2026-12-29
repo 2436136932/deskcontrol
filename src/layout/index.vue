@@ -2,12 +2,7 @@
   <div class="layout">
     <div
       v-if="useCustomBar"
-      class="system-bar"
-      :class="{ 'no-drag': !appStore.isMac, drag: appStore.isMac }"
-      @mousedown="startMove"
-      @mouseup="endMove"
-      @mousemove="moving"
-      @mouseleave="handleMouseleave"
+      class="system-bar drag"
     >
       <div class="top-left">
         <div class="left">
@@ -23,7 +18,11 @@
           >
             <div class="heng"></div>
           </div>
-          <div class="ico max"></div>
+          <div
+            class="ico max"
+            :class="{ active: isMaximized }"
+            @click="handleMax"
+          ></div>
         </div>
         <div class="right">v{{ appStore.version }}</div>
       </div>
@@ -53,7 +52,15 @@
           :class="{ active: route.name === routerName.setting }"
           @click="router.push({ name: routerName.setting })"
         >
-          高级设置
+          {{ isNativeMobile ? '设置' : '高级设置' }}
+        </div>
+        <div
+          v-if="isWebConsole"
+          class="item admin-entry"
+          :class="{ active: route.name === routerName.admin }"
+          @click="router.push({ name: routerName.admin })"
+        >
+          在线管理
         </div>
       </div>
     </div>
@@ -102,7 +109,7 @@
 
 <script lang="ts" setup>
 import { getRandomString, windowReload } from 'billd-utils';
-import { onMounted, reactive, ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { WINDOW_ID_ENUM } from '@/constant';
@@ -111,6 +118,7 @@ import { useIpcRendererSend } from '@/hooks/use-ipcRendererSend';
 import { IIpcRendererData } from '@/interface';
 import { routerName } from '@/router';
 import { useAppStore } from '@/store/app';
+import { usePiniaCacheStore } from '@/store/cache';
 import {
   ipcRenderer,
   ipcRendererInvoke,
@@ -119,14 +127,17 @@ import {
 } from '@/utils';
 
 const appStore = useAppStore();
+const cacheStore = usePiniaCacheStore();
 const router = useRouter();
 const route = useRoute();
+// 仅浏览器 Web 管理端显示在线设备管理；Electron 与 Android 原生壳不展示。
+const isWebConsole = Boolean(!ipcRenderer && !(window as any).DeskControlApp);
+const isNativeMobile = Boolean((window as any).DeskControlApp);
 
 const { handleOpenDevTools } = useIpcRendererSend();
 
 // 窗口当前的位置 + 鼠标当前的相对位置 - 鼠标以前的相对位置
-const isMoving = ref<boolean>(false);
-const lastPoint = reactive({ x: 0, y: 0 });
+const isMaximized = ref(false);
 const useCustomBar = ref(true);
 const clickNum = ref(1);
 
@@ -205,6 +216,15 @@ function handleOpenDebug() {
 }
 
 function handleClose() {
+  if (cacheStore.closeAction === 'minimize') {
+    ipcRendererSend({
+      windowId: WINDOW_ID_ENUM.remote,
+      channel: IPC_EVENT.windowMinimize,
+      requestId: getRandomString(8),
+      data: {},
+    });
+    return;
+  }
   ipcRendererSend({
     windowId: WINDOW_ID_ENUM.remote,
     channel: IPC_EVENT.closeAllWindow,
@@ -222,45 +242,18 @@ function handleMin() {
   });
 }
 
-const startMove = (e: MouseEvent) => {
-  if (appStore.isMac) {
-    return;
-  }
-  isMoving.value = true;
-  lastPoint.x = e.clientX;
-  lastPoint.y = e.clientY;
-};
+function handleMax() {
+  if (appStore.isMac) return;
+  const maximized = !isMaximized.value;
+  isMaximized.value = maximized;
+  ipcRendererSend({
+    windowId: WINDOW_ID_ENUM.remote,
+    channel: IPC_EVENT.windowMaximize,
+    requestId: getRandomString(8),
+    data: { maximized },
+  });
+}
 
-const endMove = () => {
-  if (appStore.isMac) {
-    return;
-  }
-  isMoving.value = false;
-};
-
-const handleMouseleave = () => {
-  if (appStore.isMac) {
-    return;
-  }
-  isMoving.value = false;
-};
-
-const moving = (e: MouseEvent) => {
-  if (appStore.isMac) {
-    return;
-  }
-  if (isMoving.value) {
-    ipcRendererInvoke({
-      windowId: WINDOW_ID_ENUM.remote,
-      channel: IPC_EVENT.setWindowPosition,
-      requestId: getRandomString(8),
-      data: {
-        x: e.screenX - lastPoint.x,
-        y: e.screenY - lastPoint.y,
-      },
-    });
-  }
-};
 </script>
 
 <style lang="scss" scoped>
@@ -328,7 +321,11 @@ $sidebar-width: 160px;
           }
           &.max {
             background-color: #dedede;
-            cursor: auto;
+            cursor: pointer;
+            &:hover,
+            &.active {
+              background-color: #ffd54a;
+            }
           }
         }
       }
@@ -390,6 +387,7 @@ $sidebar-width: 160px;
   }
   .view {
     box-sizing: border-box;
+    min-width: 0;
     width: calc(100vw - $sidebar-width);
   }
   .debug-area {

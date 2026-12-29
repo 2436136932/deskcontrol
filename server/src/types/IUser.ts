@@ -9,6 +9,7 @@ export interface IDeskUser {
   new_password?: string;
   /** status: 1正常；2非法 */
   status?: number;
+  remark?: string;
   created_at?: string;
   updated_at?: string;
   deleted_at?: string;

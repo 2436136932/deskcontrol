@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DeskControl</string>
+    <string name="accessibility_service_description">用于 DeskControl 远程协助：仅在你手动开启后接收远程点击、滑动、系统导航和文字输入。本服务不会读取或上传通知、密码或聊天内容。</string>
 </resources>

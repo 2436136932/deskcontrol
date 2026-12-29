@@ -1,0 +1,38 @@
+{
+	email {$ACME_EMAIL}
+	admin off
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+	route {
+		header {
+			Strict-Transport-Security "max-age=31536000"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "no-referrer"
+			-Server
+		}
+		handle_path /api/* {
+			reverse_proxy backend:4300 {
+				header_up X-Forwarded-Proto "https"
+				header_up X-Real-IP {remote_host}
+			}
+		}
+		handle /socket.io/* {
+			reverse_proxy backend:4300 {
+				header_up X-Forwarded-Proto "https"
+				header_up X-Real-IP {remote_host}
+			}
+		}
+		handle {
+			root * /srv/deskcontrol
+			try_files {path} /index.html
+			file_server
+		}
+	}
+	log {
+		output stdout
+		format console
+	}
+}

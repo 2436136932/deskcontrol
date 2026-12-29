@@ -7,10 +7,13 @@ import redisController from '@/controller/redis.controller';
 import { CustomError } from '@/model/customError.model';
 import deskUserService from '@/service/deskUser.service';
 import { IDeskUser } from '@/types/IUser';
+import accountService from '@/service/account.service';
 
 class DeskUserController {
   common = {
     login: async ({ uuid, password }) => {
+      const scheduled = await accountService.checkScheduledRotation(String(uuid || ''));
+      if (!scheduled) return null;
       const res = await deskUserService.login({ uuid, password });
       return res;
     },
@@ -68,13 +71,20 @@ class DeskUserController {
       password: getRandomString(8),
       status: 1,
     });
-    successHandler({ ctx, data: result });
+    const hostToken = await accountService.registerDeviceHost(result.uuid!);
+    const raw: any = result.toJSON ? result.toJSON() : result;
+    successHandler({ ctx, data: { ...raw, hostToken } });
     await next();
   }
 
   async updateByUuid(ctx: ParameterizedContext, next) {
-    const { uuid, password, new_password, status }: IDeskUser =
-      ctx.request.body;
+    const { uuid, password, new_password, status }: IDeskUser = ctx.request.body;
+    if (!(await deskUserService.findByUuid(String(uuid || '')))) {
+      throw new CustomError('设备不存在', COMMON_HTTP_CODE.paramsError, COMMON_HTTP_CODE.paramsError);
+    }
+    // 旧版允许仅凭临时密码修改它。v1.1.0 改为使用本机密钥调用 /dc/temp/config。
+    throw new CustomError('请升级客户端后在本机设置中修改临时密码', 410, 410);
+    /* istanbul ignore next */
     if (!uuid) {
       throw new CustomError(
         `uuid不能为空！`,

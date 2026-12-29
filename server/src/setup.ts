@@ -65,7 +65,7 @@ export async function setupKoa({ port }) {
   loadAllRoutes(app); // 加载所有路由
   await new Promise((resolve) => {
     // 语法糖, 等同于http.createServer(app.callback()).listen(3000);
-    const httpServer = app.listen(port, '127.0.0.1', () => {
+    const httpServer = app.listen(port, process.env.DC_BIND_HOST || '127.0.0.1', () => {
       resolve('ok');
     });
     connectWebSocket(httpServer); // 初始化websocket

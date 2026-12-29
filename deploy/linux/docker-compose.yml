@@ -1,0 +1,104 @@
+name: deskcontrol
+
+services:
+  mysql:
+    image: mysql:8.0.40
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+      - --performance-schema=OFF
+      - --max-connections=100
+      - --skip-log-bin
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [deskcontrol]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [deskcontrol]
+
+  backend:
+    build:
+      context: ../../server
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DC_MYSQL_HOST: mysql
+      DC_MYSQL_PORT: 3306
+      DC_MYSQL_DATABASE: ${MYSQL_DATABASE}
+      DC_MYSQL_USERNAME: ${MYSQL_USER}
+      DC_MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      DC_REDIS_HOST: redis
+      DC_REDIS_PORT: 6379
+      DC_REDIS_PASSWORD: ${REDIS_PASSWORD}
+      DC_JWT_SECRET: ${JWT_SECRET}
+      DC_SERVER_NAME: ${SERVER_NAME}
+      DC_TURN_URLS: ${TURN_URLS}
+      DC_TURN_USERNAME: ${TURN_USERNAME}
+      DC_TURN_CREDENTIAL: ${TURN_CREDENTIAL}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [deskcontrol]
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+      - "8443:8443"
+    volumes:
+      - ./runtime/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./runtime/certs:/certs:ro
+      - ./web:/srv/deskcontrol:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+    networks: [deskcontrol]
+
+  coturn:
+    image: coturn/coturn:4.7.0
+    restart: unless-stopped
+    network_mode: host
+    command: ["-c", "/etc/coturn/turnserver.conf"]
+    volumes:
+      - ./runtime/turnserver.conf:/etc/coturn/turnserver.conf:ro
+
+volumes:
+  mysql_data:
+  redis_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  deskcontrol:
+    driver: bridge

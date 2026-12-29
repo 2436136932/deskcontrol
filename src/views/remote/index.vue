@@ -1,6 +1,12 @@
 <template>
   <div class="remote-wrap">
     <div class="container">
+      <AndroidHostPanel v-if="isAndroidShell" />
+      <AccountPanel
+        @connect="handleAccountConnect"
+        @account-changed="handleAccountChanged"
+      />
+      <template v-if="showLocalHostInfo">
       <div class="local-device">
         <div class="label">此设备</div>
         <div class="info">
@@ -39,7 +45,9 @@
           </div>
         </div>
       </div>
-      <div class="remote-device">
+      <TempAccessPanel />
+      </template>
+      <div v-if="accountStore.active" class="remote-device">
         <div class="label">远程控制设备</div>
         <div class="info">
           <div
@@ -106,7 +114,7 @@
         </div>
       </div>
 
-      <template v-if="!appStore.remoteDesk.size">
+      <template v-if="accountStore.active && !appStore.remoteDesk.size">
         <div class="tip">已准备好连接</div>
         <div class="link-config">
           <div class="link-item">
@@ -183,7 +191,7 @@
       </template>
 
       <div
-        v-else
+        v-else-if="accountStore.active"
         class="list"
       >
         <div
@@ -264,9 +272,12 @@ import {
   fetchDeskUserCreate,
   fetchDeskUserLinkVerify,
   fetchDeskUserLogin,
-  fetchDeskUserUpdateByUuid,
   fetchFindReceiverByUuid,
 } from '@/api/deskUser';
+import { accountRequest } from '@/api/account';
+import AccountPanel from '@/components/AccountPanel.vue';
+import AndroidHostPanel from '@/components/AndroidHostPanel.vue';
+import TempAccessPanel from '@/components/TempAccessPanel.vue';
 import { WINDOW_ID_ENUM } from '@/constant';
 import { IPC_EVENT } from '@/event';
 import { useIpcRendererSend } from '@/hooks/use-ipcRendererSend';
@@ -277,6 +288,7 @@ import { useWebRtcRemoteDesk } from '@/hooks/webrtc/remoteDesk';
 import { IIpcRendererData } from '@/interface';
 import router, { routerName } from '@/router';
 import { useAppStore } from '@/store/app';
+import { useAccountStore } from '@/store/account';
 import { usePiniaCacheStore } from '@/store/cache';
 import { useNetworkStore } from '@/store/network';
 import {
@@ -302,16 +314,93 @@ import {
   setVideoTrackContentHints,
 } from '@/utils';
 import { WebRTCClass } from '@/utils/network/webRTC';
+import { getAxiosBaseUrl } from '@/utils/localStorage/app';
 import PwdModalCpt from '@/views/remote/pwdModal.vue';
 
 const route = useRoute();
 const appStore = useAppStore();
 const networkStore = useNetworkStore();
 const cacheStore = usePiniaCacheStore();
+const accountStore = useAccountStore();
+const isAndroidShell = Boolean((window as any).DeskControlApp);
+const showLocalHostInfo = computed(
+  () => Boolean(accountStore.active?.origin) && (Boolean(ipcRenderer) || (isAndroidShell && Boolean(cacheStore.androidHostEnabled)))
+);
+let androidCanvas: HTMLCanvasElement | null = null;
+let androidCanvasContext: CanvasRenderingContext2D | null = null;
+let androidFragmentPending = false;
+
+function stopAndroidCanvasHost() {
+  androidFragmentPending = false;
+  const stream = anchorStream.value;
+  if (stream && (stream as any).__dcAndroidCanvas) {
+    stream.getTracks().forEach((track) => track.stop());
+    anchorStream.value = undefined;
+  }
+  androidCanvas = null;
+  androidCanvasContext = null;
+}
+
+function installAndroidCanvasHost() {
+  if (!isAndroidShell || !cacheStore.androidHostEnabled) return;
+  (window as any).__dcAndroidFrame = (
+    base64: string,
+    width: number,
+    height: number
+  ) => {
+    if (!cacheStore.androidHostEnabled || androidFragmentPending) return;
+    androidFragmentPending = true;
+    const img = new Image();
+    img.onload = () => {
+      androidFragmentPending = false;
+      try {
+        if (!androidCanvas) {
+          androidCanvas = document.createElement('canvas');
+          androidCanvas.width = width || img.width;
+          androidCanvas.height = height || img.height;
+          androidCanvasContext = androidCanvas.getContext('2d');
+          const stream = (androidCanvas as any).captureStream(6) as MediaStream;
+          (stream as any).__dcAndroidCanvas = true;
+          const track = stream.getVideoTracks()[0];
+          if (track) {
+            try {
+              (track as any).contentHint = 'motion';
+            } catch (error) {
+              // 部分 WebView 不暴露 contentHint。
+            }
+          }
+          anchorStream.value = stream;
+        }
+        if (androidCanvasContext) {
+          if (
+            androidCanvas!.width !== img.width ||
+            androidCanvas!.height !== img.height
+          ) {
+            androidCanvas!.width = img.width;
+            androidCanvas!.height = img.height;
+          }
+          androidCanvasContext.drawImage(img, 0, 0, img.width, img.height);
+        }
+      } catch (error) {
+        console.log('Android canvas frame error', error);
+        androidFragmentPending = false;
+      }
+    };
+    img.onerror = () => {
+      androidFragmentPending = false;
+    };
+    img.src = `data:image/jpeg;base64,${base64}`;
+  };
+}
 
 const { updateWebRtcRemoteDeskConfig, webRtcRemoteDesk } =
   useWebRtcRemoteDesk();
-const { initWs, connectStatus } = useWebsocket();
+const {
+  initWs,
+  connectStatus,
+  deskUserUuid: wsDeskUserUuid,
+  deskUserPassword: wsDeskUserPassword,
+} = useWebsocket();
 const {
   maxBitrate,
   maxFramerate,
@@ -330,6 +419,22 @@ const rtc = ref<WebRTCClass>();
 const roomId = ref('');
 const receiverId = ref('');
 const anchorStream = ref<MediaStream>();
+watch(
+  () => cacheStore.androidHostEnabled,
+  (enabled) => {
+    if (!isAndroidShell) return;
+    if (enabled) installAndroidCanvasHost();
+    else stopAndroidCanvasHost();
+  },
+  { immediate: true }
+);
+watch(
+  () => [cacheStore.deskUserUuid, cacheStore.deskUserPassword],
+  () => {
+    wsDeskUserUuid.value = cacheStore.deskUserUuid;
+    wsDeskUserPassword.value = cacheStore.deskUserPassword;
+  }
+);
 /** 是否控制别人 */
 const isControlOther = ref(false);
 const loading = ref(false);
@@ -352,6 +457,7 @@ const mySocketId = computed(() => {
 
 onUnmounted(() => {
   clearInterval(loopBilldDeskUpdateUserTimer.value);
+  if (isAndroidShell) stopAndroidCanvasHost();
 });
 
 onMounted(() => {
@@ -516,7 +622,13 @@ function handleLoopBilldDeskUpdateUserTimer() {
 async function handleInit() {
   handleInitIpcRendererOn();
   handleInitIpcRendererSend();
+  if (!getAxiosBaseUrl()) {
+    loading.value = false;
+    return;
+  }
   await initDeskUser();
+  wsDeskUserUuid.value = cacheStore.deskUserUuid;
+  wsDeskUserPassword.value = cacheStore.deskUserPassword;
   handleLoopBilldDeskUpdateUserTimer();
   initWs({
     roomId: roomId.value,
@@ -613,6 +725,7 @@ async function initDeskUser() {
       if (res.code === 200) {
         cacheStore.deskUserUuid = res.data.uuid!;
         cacheStore.deskUserPassword = res.data.password!;
+        cacheStore.deviceHostToken = (res.data as any).hostToken || '';
         originalPassword.value = res.data.password!;
         roomId.value = cacheStore.deskUserUuid;
       }
@@ -624,6 +737,20 @@ async function initDeskUser() {
       if (res.code === 200) {
         originalPassword.value = cacheStore.deskUserPassword;
         roomId.value = cacheStore.deskUserUuid;
+      } else if (!cacheStore.deviceHostToken) {
+        // v1.1.0 更换了全新服务器：旧版缓存的匿名身份会失效，自动建立新身份。
+        const created = await fetchDeskUserCreate();
+        if (created.code === 200) {
+          cacheStore.deskUserUuid = created.data.uuid!;
+          cacheStore.deskUserPassword = created.data.password!;
+          cacheStore.deviceHostToken = (created.data as any).hostToken || '';
+          originalPassword.value = created.data.password!;
+          roomId.value = cacheStore.deskUserUuid;
+        }
+      } else {
+        // 自动更新规则可能已轮换密码；设置面板会通过本机密钥同步最新密码。
+        originalPassword.value = cacheStore.deskUserPassword;
+        roomId.value = cacheStore.deskUserUuid;
       }
     }
   } catch (error) {
@@ -633,25 +760,24 @@ async function initDeskUser() {
 
 async function handleUpdatePassword() {
   try {
-    cacheStore.deskUserPassword = getRandomString(8);
-    // if (cacheStore.deskUserPassword === originalPassword.value) return;
-    if (
-      cacheStore.deskUserPassword &&
-      cacheStore.deskUserPassword.length > 6 &&
-      cacheStore.deskUserPassword.length < 12
-    ) {
-      await fetchDeskUserUpdateByUuid({
-        uuid: cacheStore.deskUserUuid!,
-        password: originalPassword.value,
-        new_password: cacheStore.deskUserPassword!,
-      });
-      originalPassword.value = cacheStore.deskUserPassword;
-      window.$message.success('更新临时密码成功！');
-    } else {
-      window.$message.warning('临时密码长度要求6-12位！');
+    if (!cacheStore.deviceHostToken) {
+      window.$message.warning('请重新初始化本机设备身份');
+      return;
     }
+    const data = await accountRequest(
+      accountStore.active?.origin || '',
+      '/dc/temp/config',
+      {
+        method: 'PUT',
+        headers: { 'X-DeskControl-Host': cacheStore.deviceHostToken },
+        body: { uuid: cacheStore.deskUserUuid, refresh: true },
+      }
+    );
+    cacheStore.deskUserPassword = data.password;
+    originalPassword.value = data.password;
+    window.$message.success('已随机刷新 8 位临时密码！');
   } catch (error) {
-    console.log(error);
+    window.$message.error((error as any)?.message || '刷新临时密码失败');
   }
 }
 
@@ -782,8 +908,20 @@ function changeDebugUrl() {
 }
 
 async function handleResetDeskuuid() {
+  if (cacheStore.ownerBound && accountStore.active?.token) {
+    try {
+      await accountRequest(
+        accountStore.active.origin,
+        `/dc/devices/${encodeURIComponent(cacheStore.deskUserUuid)}`,
+        { method: 'DELETE', token: accountStore.active.token }
+      );
+    } catch (error) {
+      // 旧设备已不存在时继续生成本机新身份。
+    }
+  }
   cacheStore.deskUserUuid = '';
   cacheStore.deskUserPassword = '';
+  cacheStore.deviceHostToken = '';
   await initDeskUser();
   windowReload();
 }
@@ -798,7 +936,7 @@ function handleClose() {
   loading.value = false;
 }
 
-async function handleConfirm(pwd: string) {
+async function handleConfirm(pwd: string, persistCredential = true) {
   errMsg.value = '';
   try {
     const res = await fetchDeskUserLinkVerify({
@@ -812,10 +950,12 @@ async function handleConfirm(pwd: string) {
         cacheStore.linkDeviceList = cacheStore.linkDeviceList.filter(
           (v) => v.remoteDeskUserUuid !== cacheStore.remoteDeskUserUuid
         );
-        cacheStore.linkDeviceList.push({
-          remoteDeskUserUuid: cacheStore.remoteDeskUserUuid,
-          remoteDeskUserPassword: pwd,
-        });
+        if (persistCredential) {
+          cacheStore.linkDeviceList.push({
+            remoteDeskUserUuid: cacheStore.remoteDeskUserUuid,
+            remoteDeskUserPassword: pwd,
+          });
+        }
         setTimeout(() => {
           loading.value = false;
         }, 300);
@@ -838,6 +978,7 @@ async function handleConfirm(pwd: string) {
                 resolutionRatio: currentResolutionRatio.value,
                 audioContentHint: currentAudioContentHint.value,
                 videoContentHint: currentVideoContentHint.value,
+                targetPlatform: cacheStore.remoteTargetPlatform,
               },
               windowId: WINDOW_ID_ENUM.webrtc,
               minWidth: 300,
@@ -863,23 +1004,34 @@ async function handleConfirm(pwd: string) {
                 resolutionRatio: currentResolutionRatio.value,
                 audioContentHint: currentAudioContentHint.value,
                 videoContentHint: currentVideoContentHint.value,
+                targetPlatform: cacheStore.remoteTargetPlatform,
               },
             });
           }, 300);
         }
 
-        const flag = cacheStore.linkDeviceList.find(
-          (v) => v.remoteDeskUserUuid === cacheStore.remoteDeskUserUuid
-        );
-        if (!flag) {
-          cacheStore.linkDeviceList.push({
-            remoteDeskUserUuid: cacheStore.remoteDeskUserUuid,
-            remoteDeskUserPassword: pwd,
-          });
+        if (persistCredential) {
+          const flag = cacheStore.linkDeviceList.find(
+            (v) => v.remoteDeskUserUuid === cacheStore.remoteDeskUserUuid
+          );
+          if (!flag) {
+            cacheStore.linkDeviceList.push({
+              remoteDeskUserUuid: cacheStore.remoteDeskUserUuid,
+              remoteDeskUserPassword: pwd,
+            });
+          }
         }
       } else {
         showPwdModalCpt.value = true;
+        loading.value = false;
         errMsg.value = '密码错误，请重新输入';
+        if (persistCredential) {
+          cacheStore.linkDeviceList = cacheStore.linkDeviceList.filter(
+            (v) =>
+              v.remoteDeskUserUuid !== cacheStore.remoteDeskUserUuid ||
+              v.remoteDeskUserPassword !== pwd
+          );
+        }
       }
     } else {
       window.$message.error(res.message);
@@ -887,6 +1039,23 @@ async function handleConfirm(pwd: string) {
   } catch (error) {
     console.log(error);
   }
+}
+
+async function handleAccountConnect(payload: { uuid: string; password: string; platform?: string }) {
+  errorMessageReset();
+  cacheStore.remoteDeskUserUuid = payload.uuid;
+  cacheStore.remoteDeskUserPassword = payload.password;
+  cacheStore.remoteTargetPlatform = payload.platform || '';
+  await handleConfirm(payload.password, false);
+}
+
+function errorMessageReset() {
+  errMsg.value = '';
+  loading.value = true;
+}
+
+function handleAccountChanged() {
+  // 账号登录/退出只影响自有设备上线状态，本机的匿名临时协助身份继续运行。
 }
 
 function changeRemoteDeskUserUuid(item) {
@@ -916,6 +1085,7 @@ async function startRemote() {
   }
   try {
     loading.value = true;
+    cacheStore.remoteTargetPlatform = '';
     const res = await fetchFindReceiverByUuid(cacheStore.remoteDeskUserUuid);
     if (res.code === 200) {
       if (res.data.receiver !== '') {
@@ -968,7 +1138,12 @@ function handleDel(sender) {
   height: 100vh;
 
   .container {
-    padding: 50px 40px 0;
+    box-sizing: border-box;
+    padding: 50px 40px 24px;
+    width: 100%;
+    height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
 
     .local-device {
       padding-top: 20px;

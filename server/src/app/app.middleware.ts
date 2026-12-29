@@ -188,7 +188,7 @@ export const corsMiddle = async (ctx: ParameterizedContext, next) => {
   const startTime = performance.now();
   ctx.set(
     'Access-Control-Allow-Headers',
-    'Content-Type, Content-Length, Authorization, Accept, X-Requested-With, X-DeskControl-Gate'
+    'Content-Type, Content-Length, Authorization, Accept, X-Requested-With, X-DeskControl-Gate, X-DeskControl-Host'
   ); // 允许的请求头
   ctx.set('Access-Control-Allow-Methods', 'PUT, POST, GET, DELETE, OPTIONS'); // 允许的方法
 

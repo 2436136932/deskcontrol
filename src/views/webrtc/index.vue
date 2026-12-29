@@ -249,6 +249,45 @@
       >
         右键
       </button>
+      <span class="remote-text-entry">
+        <input
+          v-model="remoteText"
+          type="text"
+          maxlength="256"
+          placeholder="输入文字发送到被控端"
+          @keydown.stop
+          @keyup.stop
+          @keypress.stop
+          @keyup.enter="sendRemoteText"
+        />
+        <button
+          type="button"
+          :disabled="isWatchMode"
+          @click.stop="sendRemoteText"
+        >发送文字</button>
+        <button
+          type="button"
+          :disabled="isWatchMode"
+          @click.stop="sendRemoteSpecialKey('Backspace')"
+        >退格</button>
+        <button
+          type="button"
+          :disabled="isWatchMode"
+          @click.stop="sendRemoteSpecialKey('Enter')"
+        >回车</button>
+        <button
+          v-if="remoteTargetIsAndroid"
+          type="button"
+          :disabled="isWatchMode"
+          @click.stop="sendRemoteSpecialKey('Back')"
+        >返回</button>
+        <button
+          v-if="remoteTargetIsAndroid"
+          type="button"
+          :disabled="isWatchMode"
+          @click.stop="sendRemoteSpecialKey('Home')"
+        >主页</button>
+      </span>
     </div>
 
     <div
@@ -328,6 +367,10 @@ const loading = ref(true);
 const isWatchMode = ref(false);
 const showCursor = ref(true);
 const touchDragMode = ref(false);
+const remoteText = ref('');
+const remoteTargetIsAndroid = computed(
+  () => route.query.targetPlatform === 'android'
+);
 const receiverId = ref('');
 const loopBilldDeskUpdateUserTimer = ref();
 const showDetail = ref(false);
@@ -904,6 +947,49 @@ watch(
 function handleCopy(str) {
   copyToClipBoard(str);
   window.$message.success('复制成功');
+}
+
+function sendRemoteText() {
+  if (isWatchMode.value) return;
+  const text = remoteText.value;
+  if (!text) return;
+  networkStore.rtcMap
+    .get(receiverId.value)
+    ?.dataChannelSend<WsBilldDeskBehaviorType['data']>({
+      requestId: getRandomString(8),
+      msgType: WsMsgTypeEnum.billdDeskBehavior,
+      data: {
+        roomId: roomId.value,
+        sender: mySocketId.value,
+        receiver: receiverId.value,
+        type: BilldDeskBehaviorEnum.keyboardType,
+        key: text as any,
+        x: 0,
+        y: 0,
+        amount: 0,
+      },
+    });
+  remoteText.value = '';
+}
+
+function sendRemoteSpecialKey(key: string) {
+  if (isWatchMode.value) return;
+  networkStore.rtcMap
+    .get(receiverId.value)
+    ?.dataChannelSend<WsBilldDeskBehaviorType['data']>({
+      requestId: getRandomString(8),
+      msgType: WsMsgTypeEnum.billdDeskBehavior,
+      data: {
+        roomId: roomId.value,
+        sender: mySocketId.value,
+        receiver: receiverId.value,
+        type: BilldDeskBehaviorEnum.keyboardPressKey,
+        key: [key],
+        x: 0,
+        y: 0,
+        amount: 0,
+      },
+    });
 }
 
 function handleKeyDown(event: KeyboardEvent) {
@@ -1572,6 +1658,39 @@ function handleTouchRightClick() {
     z-index: 999;
     display: flex;
     gap: 8px;
+    max-width: calc(100vw - 24px);
+    align-items: flex-end;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    .remote-text-entry {
+      display: none;
+      width: min(100%, 360px);
+      padding: 6px;
+      gap: 5px;
+      border-radius: 16px;
+      background: rgba(17, 24, 39, 0.9);
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+      flex-wrap: wrap;
+      input {
+        flex: 1 1 150px;
+        min-width: 0;
+        height: 38px;
+        padding: 0 11px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 19px;
+        outline: 0;
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+        font-size: 14px;
+        user-select: text;
+      }
+      button {
+        min-width: 48px;
+        height: 36px;
+        padding: 0 10px;
+        font-size: 12px;
+      }
+    }
     button {
       box-sizing: border-box;
       min-width: 58px;
@@ -1595,6 +1714,11 @@ function handleTouchRightClick() {
       &:disabled {
         opacity: 0.4;
       }
+    }
+  }
+  @media (max-width: 900px) {
+    .mobile-touch-toolbar .remote-text-entry {
+      display: flex;
     }
   }
 }

@@ -9,6 +9,9 @@ export const commonRouterName = {
   notFound: 'notFound',
 };
 
+const isMobileBundle =
+  (import.meta as any).env?.VITE_APP_TARGET === 'mobile';
+
 export const routerName = {
   remote: 'remote',
   home: 'home',
@@ -17,6 +20,7 @@ export const routerName = {
   webrtc: 'webrtc',
   deviceManage: 'deviceManage',
   setting: 'setting',
+  admin: 'admin',
   pull: 'pull',
   push: 'push',
   ...commonRouterName,
@@ -45,6 +49,15 @@ export const defaultRoutes: RouteRecordRaw[] = [
         path: '/setting',
         component: () => import('@/views/setting/index.vue'),
       },
+      ...(isMobileBundle
+        ? []
+        : [
+            {
+              name: routerName.admin,
+              path: '/admin',
+              component: () => import('@/views/admin/index.vue'),
+            },
+          ]),
     ],
   },
   {

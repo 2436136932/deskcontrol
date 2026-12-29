@@ -204,6 +204,15 @@ export const useIpcRendererSend = () => {
     windowId,
     data: WsBilldDeskBehaviorType['data']
   ) {
+    const androidHost = (window as any).DeskControlAndroidHost;
+    if (androidHost?.dispatchInput) {
+      try {
+        androidHost.dispatchInput(JSON.stringify(data));
+      } catch (error) {
+        console.log('Android input dispatch error', error);
+      }
+      return;
+    }
     const x =
       (appStore.primaryDisplaySize.width || 0) *
       appStore.scaleFactor *

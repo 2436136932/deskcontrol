@@ -21,56 +21,89 @@
                 否
               </n-radio>
             </n-space>
+            <div class="close-setting">
+              <div class="close-label">点退出按钮时：</div>
+              <n-radio-group v-model:value="cacheStore.closeAction">
+                <n-radio value="minimize"> 最小化到任务栏 </n-radio>
+                <n-radio value="quit"> 真正退出程序 </n-radio>
+              </n-radio-group>
+            </div>
+            <div class="close-hint">
+              最小化后 DeskControl
+              保持在线，可从任务栏重新打开；真正退出会断开远程连接。
+            </div>
+            <div
+              v-if="ipcRenderer"
+              class="close-setting auto-start-setting"
+            >
+              <div class="close-label">开机自启动：</div>
+              <label class="auto-start-label">
+                <input
+                  type="checkbox"
+                  :checked="cacheStore.autoStart"
+                  @change="handleAutoStartChange"
+                />
+                <span>随当前 Windows 用户登录自动启动，启动后保持托盘在线</span>
+              </label>
+            </div>
+            <div
+              v-if="ipcRenderer"
+              class="close-hint"
+            >
+              默认关闭，由你手动开启；关闭主窗口仍按上面的退出设置处理。
+            </div>
           </div>
         </div>
         <div class="hr"></div>
       </template>
 
-      <div class="item">
-        <div class="label">接口配置</div>
-        <div class="value">
-          <div class="v-item one">
-            <span
-              class="link"
-              @click="handleCopy(getWssUrl() || WEBSOCKET_URL)"
-            >
-              wss：{{ getWssUrl() || WEBSOCKET_URL }}
-            </span>
-          </div>
-          <div class="v-item two">
-            <span>axios：</span>
-            <span
-              class="link"
-              @click="
-                handleOpenExternal({
-                  windowId: WINDOW_ID_ENUM.remote,
-                  url: getAxiosBaseUrl() || AXIOS_BASEURL,
-                })
-              "
-            >
-              <span>{{ getAxiosBaseUrl() || AXIOS_BASEURL }}</span>
-              <span>
-                <VPIconExternalLink class="icon"></VPIconExternalLink>
+      <template v-if="!isNativeMobile">
+        <div class="item">
+          <div class="label">接口配置</div>
+          <div class="value">
+            <div class="v-item one">
+              <span
+                class="link"
+                @click="handleCopy(getWssUrl() || WEBSOCKET_URL)"
+              >
+                wss：{{ getWssUrl() || WEBSOCKET_URL }}
               </span>
-            </span>
-          </div>
-          <div class="v-item two">
-            <span
-              class="link"
-              @click="handleCopy(getCoturnUrl() || COTURN_URL)"
+            </div>
+            <div class="v-item two">
+              <span>axios：</span>
+              <span
+                class="link"
+                @click="
+                  handleOpenExternal({
+                    windowId: WINDOW_ID_ENUM.remote,
+                    url: getAxiosBaseUrl() || AXIOS_BASEURL,
+                  })
+                "
+              >
+                <span>{{ getAxiosBaseUrl() || AXIOS_BASEURL }}</span>
+                <span>
+                  <VPIconExternalLink class="icon"></VPIconExternalLink>
+                </span>
+              </span>
+            </div>
+            <div class="v-item two">
+              <span
+                class="link"
+                @click="handleCopy(getCoturnUrl() || COTURN_URL)"
+              >
+                coturn：{{ getCoturnUrl() || COTURN_URL }}
+              </span>
+            </div>
+            <div
+              class="v-item edit"
+              @click="showUrlModalCpt = true"
             >
-              coturn：{{ getCoturnUrl() || COTURN_URL }}
-            </span>
-          </div>
-          <div
-            class="v-item edit"
-            @click="showUrlModalCpt = true"
-          >
-            修改
+              修改
+            </div>
           </div>
         </div>
-      </div>
-      <div class="hr"></div>
+        <div class="hr"></div>
+      </template>
       <div class="item">
         <div class="label">下载客户端</div>
         <div class="value">
@@ -122,7 +155,7 @@
 
 <script lang="ts" setup>
 import { copyToClipBoard } from 'billd-utils';
-import { ref, watch } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 
 import { fetchDeskVersionCheck } from '@/api/deskVersion';
 import {
@@ -152,6 +185,45 @@ const { handleOpenExternal, handlesetAlwaysOnTop } = useIpcRendererSend();
 const nativeUpdaterAvailable = Boolean(
   ipcRenderer || (window as any).DeskControlApp?.checkForUpdates
 );
+const isNativeMobile = Boolean((window as any).DeskControlApp);
+
+async function syncAutoStart() {
+  if (!ipcRenderer) return;
+  try {
+    const res = await ipcRendererInvoke({
+      windowId: WINDOW_ID_ENUM.remote,
+      channel: IPC_EVENT.getAutoStart,
+      requestId: 'setting-auto-start-get',
+      data: {},
+    });
+    if (res?.code === 0) cacheStore.autoStart = Boolean(res.data?.enabled);
+  } catch (error) {
+    console.log(error);
+  }
+}
+
+async function handleAutoStartChange(event: Event) {
+  const checked = Boolean((event.target as HTMLInputElement).checked);
+  const res = await ipcRendererInvoke({
+    windowId: WINDOW_ID_ENUM.remote,
+    channel: IPC_EVENT.setAutoStart,
+    requestId: 'setting-auto-start-set',
+    data: { enabled: checked },
+  });
+  if (res?.code === 0) {
+    cacheStore.autoStart = Boolean(res.data?.enabled);
+    (window as any).$message?.success(
+      cacheStore.autoStart ? '已开启开机自启动' : '已关闭开机自启动'
+    );
+  } else {
+    (event.target as HTMLInputElement).checked = Boolean(cacheStore.autoStart);
+    (window as any).$message?.error(res?.msg || '开机自启动设置失败');
+  }
+}
+
+onMounted(() => {
+  syncAutoStart();
+});
 
 const clientList = ref<
   {
@@ -267,6 +339,21 @@ async function handleDeskVersionCheck() {
         flex: 1;
         color: #666;
         font-size: 14px;
+        .close-setting {
+          display: flex;
+          align-items: center;
+          margin-top: 14px;
+          .close-label {
+            margin-right: 12px;
+            white-space: nowrap;
+          }
+        }
+        .close-hint {
+          margin-top: 8px;
+          color: #999;
+          font-size: 12px;
+          line-height: 1.6;
+        }
         .v-item {
           margin-bottom: 5px;
 
@@ -456,6 +543,33 @@ async function handleDeskVersionCheck() {
               color: #4d5666;
               font-size: 13px;
               font-weight: 600;
+            }
+            .close-setting {
+              display: block;
+              margin-top: 12px;
+              padding: 11px 12px;
+              border-radius: 11px;
+              background: #f8f9fc;
+              .close-label {
+                margin: 0 0 6px;
+                color: #7a8190;
+                font-size: 13px;
+              }
+              :deep(.n-radio-group) {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 4px 6px;
+              }
+              :deep(.n-radio__label) {
+                padding-left: 6px;
+                font-size: 13px;
+              }
+            }
+            .close-hint {
+              margin-top: 9px;
+              color: #9298a4;
+              font-size: 12px;
+              line-height: 1.65;
             }
           }
         }

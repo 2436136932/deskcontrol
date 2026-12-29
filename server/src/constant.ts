@@ -46,6 +46,8 @@ export const CORS_ALLOW_ORIGIN: string | string[] = [
   `https://${prodDomain}`,
   'http://127.0.0.1:5173',
   'http://127.0.0.1:18081',
+  'file://',
+  'null',
 ];
 
 /** 消息最大长度 */
