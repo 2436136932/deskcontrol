@@ -3,6 +3,7 @@ import { defineStore } from 'pinia';
 import { apiBaseFromOrigin, normalizeServerUrl } from '@/api/account';
 import type { ServerInfo } from '@/api/account';
 import { LS_KEY } from '@/constant';
+import { usePiniaCacheStore } from '@/store/cache';
 import cache from '@/utils/cache';
 
 export interface SavedServer extends ServerInfo {
@@ -66,10 +67,13 @@ export const useAccountStore = defineStore({
     activate(origin: string) {
       const profile = this.servers.find((v) => v.origin === origin);
       if (!profile) return;
+      const cacheStore = usePiniaCacheStore();
       this.activeOrigin = origin;
       cache.setStorage(LS_KEY.axiosBaseUrl, apiBaseFromOrigin(origin));
       cache.setStorage(LS_KEY.wssUrl, origin.replace(/^http/i, 'ws'));
       cache.setStorage('dcIceServers', profile.iceServers || []);
+      // WebRTC 直接读取缓存 store，必须把当前服务器的 TURN 凭据同步进去。
+      cacheStore.iceServers = profile.iceServers || [];
     },
     setSession(data: any) {
       const profile = this.active;

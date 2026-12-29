@@ -346,9 +346,9 @@ const canBeHost = computed(
 );
 const appVersion = computed(() => {
   try {
-    return String((window as any).__DC_APP_VERSION__ || APP_BUILD_INFO?.pkgVersion || '1.1.3');
+    return String((window as any).__DC_APP_VERSION__ || APP_BUILD_INFO?.pkgVersion || '1.1.4');
   } catch (error) {
-    return '1.1.3';
+    return '1.1.4';
   }
 });
 
@@ -380,7 +380,13 @@ async function refreshRegistrationState() {
     current.name = info.name;
     current.apiVersion = info.apiVersion;
     current.accountDevices = info.accountDevices;
-    current.iceServers = info.iceServers || [];
+    const nextIce = info.iceServers || [];
+    const iceChanged =
+      JSON.stringify(current.iceServers || []) !== JSON.stringify(nextIce);
+    current.iceServers = nextIce;
+    if (iceChanged && store.activeOrigin === current.origin) {
+      store.activate(current.origin);
+    }
   } catch (e) {
     // 保留上次已知状态；网络恢复后下一次轮询或点击注册时会重新获取。
   } finally {
@@ -721,6 +727,7 @@ watch(
 );
 
 onMounted(async () => {
+  if (profile.value) store.activate(profile.value.origin);
   void refreshRegistrationState();
   registrationTimer = setInterval(() => void refreshRegistrationState(), 3000);
   window.addEventListener('focus', refreshRegistrationState);

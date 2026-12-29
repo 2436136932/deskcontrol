@@ -1,4 +1,4 @@
-# DeskControl v1.1.3 一键部署
+# DeskControl v1.1.4 一键部署
 
 适用于全新 Linux x86_64 云服务器。默认以 Docker Compose 运行 MySQL、Redis、后端、Caddy 和 Coturn。
 
@@ -22,7 +22,7 @@ sudo bash install.sh --ip 203.0.113.10 --name "测试服务器"
 - 管理员：`admin` / `123456`
 - 首次登录只允许修改密码，新密码至少 8 位
 - 注册默认关闭，改密后到“服务器设置”自行开放
-- 云安全组需放行 TCP 80、443、8443，TCP/UDP 3478，UDP/TCP 49200
+- 云安全组需放行 TCP 80、443、8443，TCP/UDP 3478，UDP/TCP 49200–49250
 
 每台新服务器会生成独立 `serverId`、数据库密码、Redis 密码、会话密钥和 TURN 凭据。数据库初始为空，不导入任何旧服务器数据。
 

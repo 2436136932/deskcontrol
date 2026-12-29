@@ -1,4 +1,4 @@
-# DeskControl v1.1.3
+# DeskControl v1.1.4
 
 DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控端和主控端，Android 可以作为主控端，也可以在 Android 10+ 手机上手动开启“被控模式”。每个服务器实例拥有完全独立的用户、设备和服务器身份，不预置公共服务器。
 
@@ -6,9 +6,9 @@ DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控
 
 前往 [GitHub Releases](https://github.com/2436136932/deskcontrol/releases/latest) 获取：
 
-- `DeskControl-1.1.3-portable.exe`：Windows 便携版，可互控、可被控。
-- `DeskControl-1.1.3-android.apk`：Android 控制端，并包含 Android 被控模式。
-- `DeskControl-Server-1.1.3-linux-x64.tar.gz`：全新 Linux 云服务器一键部署包。
+- `DeskControl-1.1.4-portable.exe`：Windows 便携版，可互控、可被控。
+- `DeskControl-1.1.4-android.apk`：Android 控制端，并包含 Android 被控模式。
+- `DeskControl-Server-1.1.4-linux-x64.tar.gz`：全新 Linux 云服务器一键部署包。
 
 ## 首次连接服务器
 
@@ -88,7 +88,7 @@ APK 包含两部分能力：
 3. 保持手机解锁并让前台服务运行。系统会持续显示“正在共享屏幕”通知。
 4. 可在应用内随时“停止共享”；应用进程结束或手机重启后需重新手动开启，不提供 Android 开机自启。
 
-Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输不在 v1.1.3 范围。
+Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输不在 v1.1.4 范围。
 
 Android 控制端在远程画面下方提供“发送文字/退格/回车”输入条，用于向 Android 或 Windows 被控端发送 Unicode 文本。
 
@@ -97,8 +97,8 @@ Android 控制端在远程画面下方提供“发送文字/退格/回车”输�
 推荐 Ubuntu/Debian 等常见 x86_64 Linux，脚本会在缺少 Docker 时安装 Docker 与 Compose 插件，并构建隔离的 MySQL、Redis、后端、Caddy 和 Coturn 容器。
 
 ```bash
-tar -xzf DeskControl-Server-1.1.3-linux-x64.tar.gz
-cd DeskControl-Server-v1.1.3/deploy/linux
+tar -xzf DeskControl-Server-1.1.4-linux-x64.tar.gz
+cd DeskControl-Server-v1.1.4/deploy/linux
 
 # 推荐：有公网域名时自动签发 HTTPS
 sudo bash install.sh --domain desk.example.com --email admin@example.com --name "我的 DeskControl"
@@ -107,7 +107,7 @@ sudo bash install.sh --domain desk.example.com --email admin@example.com --name 
 sudo bash install.sh --ip 203.0.113.10 --name "测试服务器"
 ```
 
-安装完成后使用脚本输出的地址，管理员 `admin / 123456` 首次登录强制改密。云安全组需放行 TCP 80、443、8443，TCP/UDP 3478，UDP/TCP 49200。IP 模式会为该服务器生成独立根证书，在客户端设备信任一次 `https://IP:8443/deskcontrol-root-ca.crt`；推荐公网域名模式。
+安装完成后使用脚本输出的地址，管理员 `admin / 123456` 首次登录强制改密。云安全组需放行 TCP 80、443、8443，TCP/UDP 3478，UDP/TCP 49200–49250。IP 模式会为该服务器生成独立根证书，在客户端设备信任一次 `https://IP:8443/deskcontrol-root-ca.crt`；推荐公网域名模式。
 
 每台新服务器生成独立 `serverId` 和全部密钥，数据库为空，不导入旧服务器数据。普通升级使用 `sudo bash upgrade.sh` 保留数据；只有 `sudo bash reset-instance.sh --yes` 才会清空本服务器全部账号、设备和会话并恢复全新实例。管理员忘记密码可在服务器上执行 `sudo bash reset-admin.sh '新的临时密码'`。
 

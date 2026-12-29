@@ -905,7 +905,8 @@ watch(
     newVal.forEach((item) => {
       if (videoWrapRef.value) {
         if (videoMap.value.has(item.receiver)) {
-          if (item.peerConnection?.iceConnectionState === 'connected') {
+          const iceState = item.peerConnection?.iceConnectionState;
+          if (iceState === 'connected' || iceState === 'completed') {
             loading.value = false;
           }
           return;
@@ -923,9 +924,11 @@ watch(
             titlebarHeight.value = res1.data.height;
           }
           handleVideoElSize(item.videoEl, true);
+          item.videoEl.play().catch(() => {});
         });
         videoList.value.push(item.videoEl);
         videoWrapRef.value.appendChild(item.videoEl);
+        item.videoEl.play().catch(() => {});
       }
     });
     nextTick(() => {

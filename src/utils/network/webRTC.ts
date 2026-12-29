@@ -2,6 +2,7 @@ import { getRandomString } from 'billd-utils';
 
 import { COTURN_CREDENTIAL, COTURN_URL, COTURN_USERNAME } from '@/constant';
 import { LiveLineEnum, MediaTypeEnum } from '@/interface';
+import { useAccountStore } from '@/store/account';
 import { AppRootState, useAppStore } from '@/store/app';
 import { useNetworkStore } from '@/store/network';
 import { usePiniaCacheStore } from '@/store/cache';
@@ -21,6 +22,9 @@ export class WebRTCClass {
   peerConnection: RTCPeerConnection | null = null;
   dataChannel: RTCDataChannel | null = null;
   cbDataChannel: RTCDataChannel | null = null;
+
+  /** 远端描述尚未就绪时暂存的候选，避免 answer/candidate 竞态导致候选丢失 */
+  pendingIceCandidates: RTCIceCandidateInit[] = [];
 
   /** 最大码率 */
   maxBitrate = -1;
@@ -206,9 +210,14 @@ export class WebRTCClass {
 
   /** 处理candidate */
   addIceCandidate = async (candidate: RTCIceCandidateInit) => {
+    if (!this.peerConnection || !candidate) return;
+    if (!this.peerConnection.remoteDescription) {
+      this.pendingIceCandidates.push(candidate);
+      return;
+    }
     this.prettierLog({ msg: 'addIceCandidate开始', type: 'warn' });
     try {
-      await this.peerConnection?.addIceCandidate(candidate);
+      await this.peerConnection.addIceCandidate(candidate);
       this.prettierLog({ msg: 'addIceCandidate成功', type: 'success' });
     } catch (error) {
       this.prettierLog({ msg: 'addIceCandidate错误', type: 'error' });
@@ -236,6 +245,15 @@ export class WebRTCClass {
     try {
       await this.peerConnection.setRemoteDescription(sdp);
       this.prettierLog({ msg: 'setRemoteDescription成功', type: 'success' });
+      const pending = this.pendingIceCandidates.splice(0);
+      for (const candidate of pending) {
+        try {
+          await this.peerConnection.addIceCandidate(candidate);
+        } catch (error) {
+          this.prettierLog({ msg: '补加暂存candidate失败', type: 'error' });
+          console.error(error);
+        }
+      }
     } catch (error) {
       this.prettierLog({ msg: 'setRemoteDescription失败', type: 'error' });
       console.error(error);
@@ -347,6 +365,7 @@ export class WebRTCClass {
         }
       });
       this.videoEl.srcObject = event.streams[0];
+      this.videoEl.play().catch(() => {});
     });
   };
 
@@ -408,6 +427,7 @@ export class WebRTCClass {
             msg: 'iceConnectionState:completed',
             type: 'warn',
           });
+          this.update();
         }
         if (iceConnectionState === 'failed') {
           // ICE 候选测试了所有远程候选没有发现匹配的候选。也可能有些候选中发现了一些可用连接。
@@ -539,9 +559,15 @@ export class WebRTCClass {
     if (!this.peerConnection) {
       const turnUrl = getCoturnUrl() || COTURN_URL;
       const cacheStore = usePiniaCacheStore();
-      const dynamicIce = Array.isArray(cacheStore.iceServers)
-        ? cacheStore.iceServers
-        : [];
+      const accountStore = useAccountStore();
+      // 当前激活服务器的 TURN 配置优先，cacheStore 作为同步后的回退。
+      const accountIce = accountStore.active?.iceServers;
+      const dynamicIce =
+        Array.isArray(accountIce) && accountIce.length
+          ? accountIce
+          : Array.isArray(cacheStore.iceServers)
+            ? cacheStore.iceServers
+            : [];
       const iceServers =
         this.isSRS || (!dynamicIce.length && !turnUrl)
           ? []

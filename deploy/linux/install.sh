@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DeskControl v1.1.3 fresh Linux cloud instance installer.
+# DeskControl v1.1.4 fresh Linux cloud instance installer.
 # Examples:
 #   sudo bash install.sh --domain desk.example.com --email admin@example.com --name "My Desk"
 #   sudo bash install.sh --ip 203.0.113.10 --name "Test Server"
@@ -98,7 +98,7 @@ realm=deskcontrol
 server-name=DeskControl TURN
 user=$TURN_USERNAME:$TURN_CREDENTIAL
 min-port=49200
-max-port=49200
+max-port=49250
 external-ip=$PUBLIC_IP
 no-cli
 no-tls
@@ -147,7 +147,7 @@ if [[ "$READY" != "1" ]]; then
 fi
 cat <<EOF
 
-DeskControl v1.1.3 fresh instance is ready.
+DeskControl v1.1.4 fresh instance is ready.
 
 Client / admin URL : $PUBLIC_URL
 Admin username     : admin

@@ -13,7 +13,7 @@
       class="center-card login-card"
     >
       <div class="brand">DeskControl <b>管理台</b></div>
-      <div class="muted">服务器管理端 · v1.1.3</div>
+      <div class="muted">服务器管理端 · v1.1.4</div>
       <template v-if="origin">
         <label>管理员账号</label>
         <input
