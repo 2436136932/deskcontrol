@@ -187,7 +187,7 @@ pnpm exec electron-builder --win portable --x64 --publish never `
 
 ### Android
 
-源码位于 `android/app/src/main`，采用无第三方运行库的原生 Java WebView 壳，可使用 Android Gradle 或 `aapt2 + javac + d8 + zipalign + apksigner` 离线工具链编译。
+源码位于 `android/app/src/main`，采用无第三方运行库的原生 Java WebView 壳。仓库不包含 Gradle Wrapper；1.0.0 发布包使用 `aapt2 compile/link → javac → d8 → jar 加入 classes.dex → zipalign → apksigner` 离线工具链编译。重新构建时设置 `ANDROID_HOME` 指向含 Platform 35 与 Build-Tools 35.0.0 的 SDK，并使用 JDK 17。
 
 发布前同步修改：
 
