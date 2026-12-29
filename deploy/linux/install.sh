@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DeskControl v1.1.1 fresh Linux cloud instance installer.
+# DeskControl v1.1.2 fresh Linux cloud instance installer.
 # Examples:
 #   sudo bash install.sh --domain desk.example.com --email admin@example.com --name "My Desk"
 #   sudo bash install.sh --ip 203.0.113.10 --name "Test Server"
@@ -147,7 +147,7 @@ if [[ "$READY" != "1" ]]; then
 fi
 cat <<EOF
 
-DeskControl v1.1.1 fresh instance is ready.
+DeskControl v1.1.2 fresh instance is ready.
 
 Client / admin URL : $PUBLIC_URL
 Admin username     : admin

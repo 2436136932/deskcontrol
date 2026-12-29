@@ -213,16 +213,18 @@ onUnmounted(() => {
 .temp-grid { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
 .temp-grid label { display: flex; flex-direction: column; gap: 3px; min-width: 190px; flex: 1; }
 .temp-grid label > span { color: #746d5d; font-size: 11px; }
-.temp-control { box-sizing: border-box; width: 100%; height: 34px; padding: 0 8px; border: 1px solid rgba(110, 96, 49, 0.22); border-radius: 6px; outline: none; background: #fff; color: #332f25; font-size: 13px; }
+.temp-control { box-sizing: border-box; display: block; width: 100%; height: 42px; padding: 0 11px; border: 1px solid rgba(110, 96, 49, 0.22); border-radius: 8px; outline: none; background: #fff; color: #332f25; font-size: 14px; line-height: normal; appearance: none; -webkit-appearance: none; }
+select.temp-control { padding-right: 32px; appearance: auto; -webkit-appearance: menulist; }
 .temp-control:focus { border-color: #d8a820; }
 .temp-actions { display: flex; align-items: center; gap: 7px; margin-top: 10px; flex-wrap: wrap; }
-.tp-btn { height: 31px; padding: 0 11px; border: 1px solid rgba(110, 96, 49, 0.22); border-radius: 6px; background: #fff; color: #4d4738; font-size: 12px; cursor: pointer; }
+.tp-btn { height: 38px; padding: 0 13px; border: 1px solid rgba(110, 96, 49, 0.22); border-radius: 8px; background: #fff; color: #4d4738; font-size: 13px; cursor: pointer; }
 .tp-btn.primary { border-color: #e5b82d; background: #ffe06a; color: #3f3105; font-weight: 700; }
 .tp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .temp-message { margin-left: 3px; color: #237c47; font-size: 12px; }
 .temp-message.error { color: #b43620; }
 @media (max-width: 760px) {
   .temp-grid { flex-direction: column; }
-  .tp-btn { height: 34px; }
+  .temp-control { height: 48px; font-size: 16px; }
+  .tp-btn { height: 44px; font-size: 14px; }
 }
 </style>

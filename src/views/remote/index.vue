@@ -5,6 +5,8 @@
       <AccountPanel
         @connect="handleAccountConnect"
         @account-changed="handleAccountChanged"
+        @server-activated="handleServerActivated"
+        @server-cleared="handleServerCleared"
       />
       <template v-if="showLocalHostInfo">
       <div class="local-device">
@@ -1056,6 +1058,31 @@ function errorMessageReset() {
 
 function handleAccountChanged() {
   // 账号登录/退出只影响自有设备上线状态，本机的匿名临时协助身份继续运行。
+}
+
+async function handleServerActivated() {
+  clearInterval(loopBilldDeskUpdateUserTimer.value);
+  networkStore.removeAllWsAndRtc();
+  if (isAndroidShell) stopAndroidCanvasHost();
+  cacheStore.deskUserUuid = '';
+  cacheStore.deskUserPassword = '';
+  cacheStore.deviceHostToken = '';
+  cacheStore.ownerBound = false;
+  cacheStore.remoteDeskUserUuid = '';
+  cacheStore.remoteDeskUserPassword = '';
+  cacheStore.remoteTargetPlatform = '';
+  originalPassword.value = '';
+  roomId.value = '';
+  loading.value = false;
+  await handleInit();
+}
+
+function handleServerCleared() {
+  clearInterval(loopBilldDeskUpdateUserTimer.value);
+  networkStore.removeAllWsAndRtc();
+  if (isAndroidShell) stopAndroidCanvasHost();
+  roomId.value = '';
+  loading.value = false;
 }
 
 function changeRemoteDeskUserUuid(item) {

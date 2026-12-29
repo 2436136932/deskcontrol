@@ -139,11 +139,11 @@ onUnmounted(() => {
 .ah-check > div { flex: 1; min-width: 0; }
 .ah-check b { display: block; font-size: 13px; }
 .ah-check small { display: block; margin-top: 2px; color: #8b8474; font-size: 11px; line-height: 1.45; }
-.ah-btn { flex-shrink: 0; height: 30px; padding: 0 10px; border: 1px solid rgba(110,96,49,.22); border-radius: 6px; background: #fff; color: #4c4638; font-size: 12px; cursor: pointer; }
+.ah-btn { flex-shrink: 0; height: 38px; padding: 0 13px; border: 1px solid rgba(110,96,49,.22); border-radius: 8px; background: #fff; color: #4c4638; font-size: 13px; cursor: pointer; }
 .ah-btn.primary { border-color: #e2b52a; background: #ffe06a; color: #3c2e04; font-weight: 700; }
 .ah-btn.danger { color: #ad3727; }
 .ah-btn:disabled { opacity: .45; }
 .ah-note { margin-top: 6px; color: #8b8474; font-size: 11px; line-height: 1.65; }
 .ah-error { margin-top: 7px; color: #aa3421; font-size: 12px; }
-@media (max-width: 480px) { .ah-check { align-items: flex-start; flex-wrap: wrap; } .ah-check > div { flex-basis: calc(100% - 20px); } .ah-btn { margin-left: 16px; } }
+@media (max-width: 480px) { .ah-check { align-items: flex-start; flex-wrap: wrap; } .ah-check > div { flex-basis: calc(100% - 20px); } .ah-btn { margin-left: 16px; height: 44px; font-size: 14px; } }
 </style>

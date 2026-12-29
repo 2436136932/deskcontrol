@@ -30,6 +30,8 @@ class MyAxios {
     // 请求拦截器
     this.instance.interceptors.request.use(
       (cfg) => {
+        // The active cloud profile can be added or switched without reloading the WebView.
+        cfg.baseURL = getAxiosBaseUrl() || AXIOS_BASEURL;
         if (NATIVE_GATE_TOKEN) {
           cfg.headers['X-DeskControl-Gate'] = NATIVE_GATE_TOKEN;
         }

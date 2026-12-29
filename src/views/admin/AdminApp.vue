@@ -13,7 +13,7 @@
       class="center-card login-card"
     >
       <div class="brand">DeskControl <b>管理台</b></div>
-      <div class="muted">服务器管理端 · v1.1.1</div>
+      <div class="muted">服务器管理端 · v1.1.2</div>
       <template v-if="origin">
         <label>管理员账号</label>
         <input
@@ -474,17 +474,17 @@ body { background:#11120f; }
 .muted { color:#8e907f; font-size:13px; line-height:1.6; }
 .small { font-size:12px; }
 .center-card label { display:block; margin:14px 0 5px; color:#a5a694; font-size:12px; }
-.input { box-sizing:border-box; min-width:0; height:38px; padding:0 11px; border:1px solid rgba(255,255,255,.13); border-radius:8px; outline:none; background:#171813; color:#f2efdf; font-size:14px; }
+.input { box-sizing:border-box; display:block; min-width:0; height:46px; padding:0 13px; border:1px solid rgba(255,255,255,.13); border-radius:9px; outline:none; background:#171813; color:#f2efdf; font-size:15px; line-height:normal; appearance:none; -webkit-appearance:none; }
 .input:focus { border-color:#d9b43a; }
 .input.wide { width:100%; }
 .row { display:flex; gap:8px; align-items:center; }
 .row .input { flex:1; }
-.btn { flex-shrink:0; height:36px; padding:0 13px; border:1px solid rgba(255,255,255,.15); border-radius:8px; background:#25261e; color:#e5e1ce; font-size:13px; cursor:pointer; }
+.btn { flex-shrink:0; height:44px; padding:0 16px; border:1px solid rgba(255,255,255,.15); border-radius:9px; background:#25261e; color:#e5e1ce; font-size:14px; cursor:pointer; }
 .btn:hover:not(:disabled) { border-color:rgba(255,217,79,.5); }
 .btn:disabled { opacity:.45; cursor:not-allowed; }
 .btn.primary { border-color:#ebc747; background:linear-gradient(180deg,#ffe271,#eec032); color:#302706; font-weight:700; }
-.btn.small { height:31px; font-size:12px; }
-.btn.tiny { height:27px; padding:0 8px; border-radius:6px; font-size:12px; }
+.btn.small { height:38px; font-size:13px; }
+.btn.tiny { height:32px; padding:0 9px; border-radius:6px; font-size:12px; }
 .btn.danger { color:#ff8b7b; }
 .wide-btn { width:100%; margin-top:18px; height:40px; }
 .login-card .btn.primary.wide { width:100%; }

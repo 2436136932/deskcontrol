@@ -310,6 +310,8 @@ import { ipcRenderer, ipcRendererInvoke } from '@/utils';
 const emit = defineEmits<{
   (e: 'connect', value: { uuid: string; password: string; platform?: string }): void;
   (e: 'account-changed'): void;
+  (e: 'server-activated'): void;
+  (e: 'server-cleared'): void;
 }>();
 
 const store = useAccountStore();
@@ -343,9 +345,9 @@ const canBeHost = computed(
 );
 const appVersion = computed(() => {
   try {
-    return String((window as any).__DC_APP_VERSION__ || APP_BUILD_INFO?.pkgVersion || '1.1.1');
+    return String((window as any).__DC_APP_VERSION__ || APP_BUILD_INFO?.pkgVersion || '1.1.2');
   } catch (error) {
-    return '1.1.1';
+    return '1.1.2';
   }
 });
 
@@ -369,7 +371,8 @@ async function addServer() {
     }
     store.saveDiscovered(origin, info);
     store.activate(origin);
-    window.location.reload();
+    serverInput.value = '';
+    applyServerActivated();
   } catch (e) {
     showError(e);
   } finally {
@@ -379,7 +382,12 @@ async function addServer() {
 
 function switchServer(origin: string) {
   store.activate(origin);
-  window.location.reload();
+  applyServerActivated();
+}
+
+function applyServerActivated() {
+  if (isAndroid) emit('server-activated');
+  else window.location.reload();
 }
 
 function removeServer(origin: string) {
@@ -387,11 +395,12 @@ function removeServer(origin: string) {
   if (!store.activeOrigin) {
     cacheStore.$reset();
     localStorage.removeItem(`${LS_KEY_PREFIX}pinia-cache`);
-    window.location.reload();
+    if (isAndroid) emit('server-cleared');
+    else window.location.reload();
     return;
   }
   store.activate(store.activeOrigin);
-  window.location.reload();
+  applyServerActivated();
 }
 
 async function submitAuth() {
@@ -717,16 +726,17 @@ onUnmounted(stopTimers);
 .dc-ok { margin-top: 6px; color: #27834b; font-size: 12px; }
 .dc-hint { margin-top: 8px; color: #8b6b16; font-size: 12px; line-height: 1.55; }
 .dc-form-row { display: flex; gap: 8px; margin-top: 12px; }
-.dc-input { flex: 1; min-width: 0; height: 38px; padding: 0 11px; border: 1px solid rgba(110, 96, 49, 0.24); border-radius: 7px; outline: none; background: #fff; color: #302d25; font-size: 14px; user-select: text; }
+.dc-input { box-sizing: border-box; display: block; flex: 0 0 auto; width: 100%; min-width: 0; height: 46px; padding: 0 14px; border: 1px solid rgba(110, 96, 49, 0.24); border-radius: 9px; outline: none; background: #fff; color: #302d25; font-size: 15px; line-height: normal; user-select: text; appearance: none; -webkit-appearance: none; }
+.dc-form-row > .dc-input { flex: 1 1 auto; width: auto; }
 .dc-input:focus { border-color: #d8a820; box-shadow: 0 0 0 2px rgba(216, 168, 32, 0.12); }
 .dc-input.small { height: 30px; font-size: 13px; }
-.dc-btn { flex-shrink: 0; height: 36px; padding: 0 14px; border: 1px solid rgba(110, 96, 49, 0.2); border-radius: 7px; background: #fff; color: #514b3e; font-size: 13px; cursor: pointer; transition: filter 0.15s, opacity 0.15s; }
+.dc-btn { box-sizing: border-box; flex-shrink: 0; height: 44px; padding: 0 17px; border: 1px solid rgba(110, 96, 49, 0.2); border-radius: 9px; background: #fff; color: #514b3e; font-size: 14px; cursor: pointer; transition: filter 0.15s, opacity 0.15s; }
 .dc-btn:hover:not(:disabled) { filter: brightness(0.96); }
 .dc-btn:disabled { cursor: not-allowed; opacity: 0.48; }
 .dc-btn.primary { border-color: #e5b82d; background: linear-gradient(180deg, #ffe066, #f6c934); color: #372d0b; font-weight: 700; }
 .dc-btn.ghost { background: transparent; }
-.dc-btn.mini { height: 28px; padding: 0 9px; font-size: 12px; }
-.dc-btn.wide { width: 100%; height: 38px; }
+.dc-btn.mini { height: 34px; padding: 0 11px; font-size: 13px; }
+.dc-btn.wide { width: 100%; height: 48px; font-size: 15px; }
 .dc-btn.danger { color: #b23928; }
 .dc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .server-line { user-select: text; }
@@ -743,7 +753,7 @@ onUnmounted(stopTimers);
 .auth-tabs button { padding: 5px 12px; border: 0; border-radius: 6px; background: transparent; color: #8a8371; font-size: 13px; cursor: pointer; }
 .auth-tabs button.active { background: #2c2b26; color: #ffe06a; }
 .auth-tabs button:disabled { opacity: 0.35; cursor: not-allowed; }
-.auth-form { display: flex; flex-direction: column; gap: 8px; max-width: 430px; }
+.auth-form { display: flex; flex-direction: column; gap: 10px; max-width: 430px; }
 .guest-tip { margin-top: 10px; }
 .inline-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .signed-in { margin-top: 12px; }
@@ -768,8 +778,10 @@ onUnmounted(stopTimers);
   .dc-title { font-size: 18px; }
   .device-grid { grid-template-columns: 1fr; }
   .device-actions { max-width: 124px; }
-  .dc-btn { height: 34px; padding: 0 11px; }
-  .dc-btn.mini { height: 28px; padding: 0 8px; }
+  .dc-input { height: 50px; padding: 0 14px; font-size: 16px; }
+  .dc-btn { height: 46px; padding: 0 15px; font-size: 15px; }
+  .dc-btn.mini { height: 38px; padding: 0 11px; font-size: 13px; }
+  .dc-btn.wide { height: 50px; }
   .dc-form-row { flex-direction: column; }
   .dc-form-row .dc-btn { width: 100%; }
   .server-item { align-items: flex-start; }
