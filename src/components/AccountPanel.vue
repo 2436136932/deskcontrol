@@ -101,12 +101,11 @@
         <div class="auth-tabs">
           <button
             :class="{ active: mode === 'login' }"
-            @click="mode = 'login'; error = ''"
+            @click="selectAuthMode('login')"
           >登录账号</button>
           <button
             :class="{ active: mode === 'register' }"
-            :disabled="!profile.registrationEnabled"
-            @click="mode = 'register'; error = ''"
+            @click="selectAuthMode('register')"
           >注册账号</button>
         </div>
         <div
@@ -336,6 +335,8 @@ const boundUuid = ref('');
 const currentLimit = computed(() => Number(profile.value?.deviceLimit || 0));
 let deviceTimer: ReturnType<typeof setInterval> | null = null;
 let pingTimer: ReturnType<typeof setInterval> | null = null;
+let registrationTimer: ReturnType<typeof setInterval> | null = null;
+let registrationRefreshing = false;
 let lastBindKey = '';
 let localHostName = '';
 
@@ -345,9 +346,9 @@ const canBeHost = computed(
 );
 const appVersion = computed(() => {
   try {
-    return String((window as any).__DC_APP_VERSION__ || APP_BUILD_INFO?.pkgVersion || '1.1.2');
+    return String((window as any).__DC_APP_VERSION__ || APP_BUILD_INFO?.pkgVersion || '1.1.3');
   } catch (error) {
-    return '1.1.2';
+    return '1.1.3';
   }
 });
 
@@ -356,6 +357,34 @@ function showError(e: any) {
   if (e instanceof AccountApiError && e.status === 401) {
     store.clearSession();
     stopTimers();
+  }
+}
+
+function selectAuthMode(target: 'login' | 'register') {
+  error.value = '';
+  mode.value = target;
+  if (target === 'register') void refreshRegistrationState();
+}
+
+async function refreshRegistrationState() {
+  const current = profile.value;
+  if (!current || registrationRefreshing || document.visibilityState === 'hidden') return;
+  registrationRefreshing = true;
+  try {
+    const info = await discoverServer(current.origin);
+    if (info.serverId !== current.serverId) {
+      store.saveDiscovered(current.origin, info);
+      return;
+    }
+    current.registrationEnabled = Boolean(info.registrationEnabled);
+    current.name = info.name;
+    current.apiVersion = info.apiVersion;
+    current.accountDevices = info.accountDevices;
+    current.iceServers = info.iceServers || [];
+  } catch (e) {
+    // 保留上次已知状态；网络恢复后下一次轮询或点击注册时会重新获取。
+  } finally {
+    registrationRefreshing = false;
   }
 }
 
@@ -692,6 +721,10 @@ watch(
 );
 
 onMounted(async () => {
+  void refreshRegistrationState();
+  registrationTimer = setInterval(() => void refreshRegistrationState(), 3000);
+  window.addEventListener('focus', refreshRegistrationState);
+  document.addEventListener('visibilitychange', refreshRegistrationState);
   if (ipcRenderer) {
     try {
       const res = await ipcRendererInvoke({
@@ -708,7 +741,13 @@ onMounted(async () => {
   if (profile.value?.token && !profile.value.mustChangePassword) await startAuthenticated();
 });
 
-onUnmounted(stopTimers);
+onUnmounted(() => {
+  stopTimers();
+  if (registrationTimer) clearInterval(registrationTimer);
+  registrationTimer = null;
+  window.removeEventListener('focus', refreshRegistrationState);
+  document.removeEventListener('visibilitychange', refreshRegistrationState);
+});
 </script>
 
 <style scoped lang="scss">
