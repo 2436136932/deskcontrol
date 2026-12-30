@@ -1,4 +1,4 @@
-# DeskControl v1.1.6
+# DeskControl v1.1.7
 
 DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控端和主控端，Android 可以作为主控端，也可以在 Android 10+ 手机上手动开启“被控模式”。每个服务器实例拥有完全独立的用户、设备和服务器身份，不预置公共服务器。
 
@@ -6,16 +6,18 @@ DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控
 
 前往 [GitHub Releases](https://github.com/2436136932/deskcontrol/releases/latest) 获取：
 
-- `DeskControl-1.1.6-portable.exe`：Windows 便携版，可互控、可被控。
-- `DeskControl-1.1.6-android.apk`：Android 控制端，并包含 Android 被控模式。
-- `DeskControl-Server-1.1.6-linux-x64.tar.gz`：全新 Linux 云服务器一键部署包。
+- `DeskControl-1.1.7-portable.exe`：Windows 便携版，可互控、可被控。
+- `DeskControl-1.1.7-android.apk`：Android 控制端，并包含 Android 被控模式。
+- `DeskControl-Server-1.1.7-linux-x64.tar.gz`：全新 Linux 云服务器一键部署包。
 
-## v1.1.6 设备归属与远控画面修复
+## v1.1.7 移动端远控界面与系统托盘修复
 
-- Web 浏览器统一进入管理员后台，可查看全部已归属设备与匿名临时设备，设备列表每 5 秒自动刷新。
-- Android 手机与 Windows 电脑登录账号后自动登记为当前账号的自有设备；Android 不再要求先开启被控共享，Web 不登记为普通用户设备。
-- 修复手机控制 Windows 时屏幕流晚于连接请求到达导致一直“正在连接”的问题：屏幕流就绪后立即重新协商，offer 发送失败时自动清理并重试。
-- 保留 v1.1.5 的信令定向投递、后台心跳、有限重连和 Android 视频帧就绪检测。建议服务端、Windows 客户端与 Android 客户端一并升级。
+- Android 远控界面改为全屏桌面 + 右侧操作栏（返回 / 操作 / 键盘 / 鼠标），移除旧底部工具栏和巨大连接详情悬浮球。
+- 新增操作抽屉、画质切换、结束远程控制、手机键盘/快捷键/电脑键盘面板，以及滚轮、触控移动、左键、右键、双击、拖拽鼠标面板。
+- Android 键盘弹出时自动调整页面高度，桌面画面按可用区域自适应，不再出现竖屏大片黑边。
+- Web 管理员可在设置中修改自己的管理员用户名和密码，修改后保留当前会话并注销其他管理会话。
+- 修复 Windows 托盘：最小化按钮正常缩到任务栏；选择“最小化到系统托盘”时点击关闭按钮隐藏到托盘，托盘图标可恢复窗口；真正退出程序仍可完全退出。
+- 保留 v1.1.6 的设备归属和远控画面修复，以及 v1.1.5 的信令稳定性修复。
 
 ## 首次连接服务器
 
@@ -96,7 +98,7 @@ APK 包含两部分能力：
 3. 保持手机解锁并让前台服务运行。系统会持续显示“正在共享屏幕”通知。
 4. 可在应用内随时“停止共享”；应用进程结束或手机重启后需重新手动开启，不提供 Android 开机自启。
 
-Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输仍未包含于 v1.1.6。
+Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输仍未包含于 v1.1.7。
 
 Android 控制端在远程画面下方提供“发送文字/退格/回车”输入条，用于向 Android 或 Windows 被控端发送 Unicode 文本。
 
@@ -105,8 +107,8 @@ Android 控制端在远程画面下方提供“发送文字/退格/回车”输�
 推荐 Ubuntu/Debian 等常见 x86_64 Linux，脚本会在缺少 Docker 时安装 Docker 与 Compose 插件，并构建隔离的 MySQL、Redis、后端、Caddy 和 Coturn 容器。
 
 ```bash
-tar -xzf DeskControl-Server-1.1.6-linux-x64.tar.gz
-cd DeskControl-Server-v1.1.6/deploy/linux
+tar -xzf DeskControl-Server-1.1.7-linux-x64.tar.gz
+cd DeskControl-Server-v1.1.7/deploy/linux
 
 # 推荐：有公网域名时自动签发 HTTPS
 sudo bash install.sh --domain desk.example.com --email admin@example.com --name "我的 DeskControl"

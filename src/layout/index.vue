@@ -229,7 +229,7 @@ function handleClose() {
 function handleMin() {
   ipcRendererSend({
     windowId: WINDOW_ID_ENUM.remote,
-    channel: IPC_EVENT.windowHideToTray,
+    channel: IPC_EVENT.windowMinimize,
     requestId: getRandomString(8),
     data: {},
   });

@@ -350,9 +350,9 @@ const clientPlatform = computed<'windows' | 'android'>(() => {
 });
 const appVersion = computed(() => {
   try {
-    return String((window as any).__DC_APP_VERSION__ || APP_BUILD_INFO?.pkgVersion || '1.1.6');
+    return String((window as any).__DC_APP_VERSION__ || APP_BUILD_INFO?.pkgVersion || '1.1.7');
   } catch (error) {
-    return '1.1.6';
+    return '1.1.7';
   }
 });
 

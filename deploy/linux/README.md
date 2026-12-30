@@ -1,4 +1,4 @@
-# DeskControl v1.1.6 一键部署
+# DeskControl v1.1.7 一键部署
 
 适用于全新 Linux x86_64 云服务器。默认以 Docker Compose 运行 MySQL、Redis、后端、Caddy 和 Coturn。
 

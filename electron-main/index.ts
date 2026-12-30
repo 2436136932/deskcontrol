@@ -63,23 +63,30 @@ const windowNormalParams = { width: 1100, height: 720 };
 
 function showMainWindow(win: BrowserWindow) {
   if (!win || win.isDestroyed()) return;
+  win.setSkipTaskbar(false);
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
 }
 
 function createAppTray(mainWindow: BrowserWindow) {
-  if (appTray) return;
+  if (appTray) return true;
   try {
-    let icon = nativeImage.createFromPath(
-      path.join(__dirname, '../public/favicon.ico')
-    );
-    if (icon.isEmpty()) {
-      icon = nativeImage.createFromPath(
-        path.join(__dirname, '../build/icons/icon.ico')
-      );
+    const iconCandidates = [
+      path.join(process.env.DIST as string, 'favicon.ico'),
+      path.join(__dirname, '../public/favicon.ico'),
+      path.join(__dirname, '../build/icons/icon.ico'),
+    ];
+    let icon = nativeImage.createEmpty();
+    for (const iconPath of iconCandidates) {
+      const candidate = nativeImage.createFromPath(iconPath);
+      if (!candidate.isEmpty()) {
+        icon = candidate;
+        break;
+      }
     }
-    appTray = new Tray(icon.isEmpty() ? path.join(__dirname, '../public/favicon.ico') : icon);
+    if (icon.isEmpty()) throw new Error('托盘图标资源缺失');
+    appTray = new Tray(icon);
     appTray.setToolTip('DeskControl');
     appTray.setContextMenu(
       Menu.buildFromTemplate([
@@ -100,8 +107,11 @@ function createAppTray(mainWindow: BrowserWindow) {
     );
     appTray.on('click', () => showMainWindow(mainWindow));
     appTray.on('double-click', () => showMainWindow(mainWindow));
+    return true;
   } catch (error) {
     console.log('创建系统托盘失败', error);
+    appTray = null;
+    return false;
   }
 }
 let winBounds: Electron.Rectangle | null;
@@ -702,7 +712,14 @@ function main() {
     (_event, reqData: IIpcRendererData) => {
       const { data } = reqData;
       const win = windowMap.get(data.windowId);
-      if (win && !win.isDestroyed()) win.hide();
+      if (win && !win.isDestroyed()) {
+        if (!createAppTray(win)) {
+          // 托盘不可用时退化为普通最小化，避免窗口消失后无法恢复。
+          win.minimize();
+          return;
+        }
+        win.hide();
+      }
     }
   );
 
