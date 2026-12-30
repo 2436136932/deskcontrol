@@ -6,7 +6,6 @@ RUN npm install -g pnpm@9.15.6 \
     && pnpm install --frozen-lockfile --ignore-scripts
 COPY tsconfig.json tsconfig.prod.json ./
 COPY src ./src
-COPY src/secret/secret.deploy.ts ./src/secret/secret.ts
 RUN pnpm exec tsc -P ./tsconfig.prod.json >/tmp/tsc.log 2>&1 || true \
     && test -f dist/index.js \
     && pnpm prune --prod --ignore-scripts

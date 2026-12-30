@@ -1,11 +1,13 @@
-import { X509Certificate } from 'crypto';
+import { spawn } from 'child_process';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { platform } from 'process';
 
 import {
   app,
   BrowserWindow,
+  clipboard,
   desktopCapturer,
   dialog,
   ipcMain,
@@ -14,14 +16,12 @@ import {
   powerMonitor,
   powerSaveBlocker,
   screen,
-  session,
   shell,
   Tray,
   nativeImage,
 } from 'electron';
 
 import { IPC_EVENT } from '../src/event';
-import { NATIVE_GATE_TOKEN } from '../src/native-gate';
 import { WINDOW_ID_ENUM } from '../src/pure-constant';
 
 import type { nutjsTs } from './types';
@@ -114,6 +114,57 @@ function createAppTray(mainWindow: BrowserWindow) {
     return false;
   }
 }
+
+function readAutoStartState() {
+  if (platform !== 'win32') return false;
+  const executable = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+  // 便携版解压后的进程路径与注册表 Run 项写入的外层 exe 路径不同，
+  // 查询时必须传入同一路径和参数，否则会误判为未开启。
+  const settings = app.getLoginItemSettings({ path: executable, args: [] });
+  return Boolean(
+    settings.openAtLogin && settings.executableWillLaunchAtLogin !== false
+  );
+}
+
+try {
+  // 远程输入不再需要 nut-js 默认的 300ms 按键延迟。
+  nutjs.keyboard.config.autoDelayMs = 0;
+  (nutjs.keyboard as any).providerRegistry?.getKeyboard()?.setKeyboardDelay(0);
+} catch (error) {
+  console.log('设置键盘输入延迟失败', error);
+}
+
+let keyboardTaskQueue: Promise<void> = Promise.resolve();
+let textPasteSequence = 0;
+
+function enqueueKeyboardTask(task: () => Promise<unknown>) {
+  const run = keyboardTaskQueue.then(
+    async () => {
+      await task();
+    },
+    async () => {
+      await task();
+    }
+  );
+  keyboardTaskQueue = run.catch(() => undefined);
+  return run;
+}
+
+async function pasteTextToHost(text: string) {
+  if (!text) return;
+  const sequence = ++textPasteSequence;
+  const previous = clipboard.readText();
+  clipboard.writeText(text);
+  // 使用剪贴板粘贴整段文本，兼容中文、表情和手机输入法提交的整词内容。
+  // 数值与 @nut-tree-fork/shared 的 Key.LeftControl / Key.V 一致；
+  // 直接使用数值避免把整个 shared 运行时打进主进程包。
+  await nutjs.keyboard.type(103 as any, 90 as any);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  if (sequence === textPasteSequence && clipboard.readText() === text) {
+    clipboard.writeText(previous);
+  }
+}
+
 let winBounds: Electron.Rectangle | null;
 const mainWindowId = WINDOW_ID_ENUM.remote;
 const windowMap = new Map<number, BrowserWindow>();
@@ -123,9 +174,6 @@ const RELEASE_API_URL =
   'https://api.github.com/repos/2436136932/deskcontrol/releases/latest';
 const RELEASES_PAGE =
   'https://github.com/2436136932/deskcontrol/releases/latest';
-// 仅固定 DeskControl 云端叶证书的 SHA-256；其他站点仍按系统信任链正常校验。
-const DESKCONTROL_TLS_SHA256 =
-  'EC51ADD24A7B357EEB371801B1AADD9D2D86A5962978DA002A449D1C606E96DA';
 let appUpdateCheck: Promise<Record<string, unknown>> | null = null;
 
 if (!app.isPackaged) {
@@ -181,6 +229,83 @@ function compareVersions(left: string, right: string) {
   return 0;
 }
 
+async function downloadAppUpdate(downloadUrl: string, targetPath: string, win?: BrowserWindow) {
+  const response = await net.fetch(downloadUrl, {
+    headers: { 'User-Agent': `DeskControl/${app.getVersion()}` },
+    cache: 'no-store',
+  });
+  if (!response.ok || !response.body) throw new Error(`下载更新 HTTP ${response.status}`);
+  const total = Number(response.headers.get('content-length') || 0);
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(Buffer.from(value));
+    received += value.length;
+    if (total > 0 && win && !win.isDestroyed()) win.setProgressBar(Math.min(1, received / total));
+  }
+  const buffer = Buffer.concat(chunks);
+  if (buffer.length < 1024 * 1024) throw new Error('下载的更新包不完整');
+  await fs.promises.writeFile(targetPath, buffer);
+  if (win && !win.isDestroyed()) win.setProgressBar(-1);
+  return buffer.length;
+}
+
+function schedulePortableReplacement(updatePath: string, oldPath: string, newPath: string, oldPid: number) {
+  const quote = (value: string) => value.replace(/'/g, "''");
+  const script = [
+    `$oldPid = ${oldPid}`,
+    `while (Get-Process -Id $oldPid -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 300 }`,
+    'Start-Sleep -Milliseconds 800',
+    `$oldPath = '${quote(oldPath)}'`,
+    `$newPath = '${quote(newPath)}'`,
+    `$updatePath = '${quote(updatePath)}'`,
+    'if (Test-Path -LiteralPath $oldPath) { Remove-Item -LiteralPath $oldPath -Force -ErrorAction SilentlyContinue }',
+    'if (Test-Path -LiteralPath $newPath) { Remove-Item -LiteralPath $newPath -Force -ErrorAction SilentlyContinue }',
+    'Move-Item -LiteralPath $updatePath -Destination $newPath -Force',
+    'Start-Process -FilePath $newPath',
+  ].join('; ');
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  child.unref();
+}
+
+async function installAppUpdate(downloadUrl: string, latestVersion: string) {
+  if (!app.isPackaged || platform !== 'win32' || !/\.exe(?:\?|$)/i.test(downloadUrl)) {
+    await shell.openExternal(downloadUrl);
+    return { ok: true, external: true };
+  }
+  const win = windowMap.get(mainWindowId);
+  const oldPath = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+  const version = latestVersion.replace(/[^0-9A-Za-z._-]/g, '');
+  const newPath = path.join(path.dirname(oldPath), `DeskControl-${version}-portable.exe`);
+  const updatePath = path.join(os.tmpdir(), `DeskControl-update-${version}-${Date.now()}.exe`);
+  try {
+    await downloadAppUpdate(downloadUrl, updatePath, win);
+    schedulePortableReplacement(updatePath, oldPath, newPath, process.pid);
+    setTimeout(() => app.quit(), 300);
+    return { ok: true, updating: true, version };
+  } catch (error: any) {
+    if (win && !win.isDestroyed()) win.setProgressBar(-1);
+    console.log('下载并安装更新失败', error?.message || error);
+    await dialog.showMessageBox({
+      type: 'error',
+      title: '软件内更新失败',
+      message: '更新包下载或安装失败',
+      detail: `${error?.message || error}\n\n请检查网络后重试。`,
+      buttons: ['确定'],
+      noLink: true,
+    });
+    return { ok: false, error: error?.message || String(error) };
+  }
+}
+
 function checkForAppUpdate(userInitiated: boolean) {
   if (appUpdateCheck) return appUpdateCheck;
   appUpdateCheck = (async () => {
@@ -232,14 +357,15 @@ function checkForAppUpdate(userInitiated: boolean) {
           message: `发现新版本 ${result.tagName}`,
           detail: `当前版本 v${current}\n最新版本 v${latest}${
             notes ? `\n\n${notes}` : ''
-          }\n\n是否前往下载新的便携版？`,
+          }\n\n是否立即在软件内下载并安装？安装完成后会自动重启。`,
           buttons: ['立即更新', '稍后'],
           defaultId: 0,
           cancelId: 1,
           noLink: true,
         });
         if (action === 0) {
-          await shell.openExternal(downloadUrl);
+          const updateResult = await installAppUpdate(downloadUrl, latest);
+          return { ...result, ...updateResult };
         }
       } else if (userInitiated) {
         await dialog.showMessageBox({
@@ -575,8 +701,7 @@ function main() {
     IPC_EVENT.getAutoStart,
     (_event, reqData: IIpcRendererData) => {
       try {
-        const enabled = Boolean(app.getLoginItemSettings().openAtLogin);
-        return { requestId: reqData?.requestId, data: { enabled }, code: 0 };
+        return { requestId: reqData?.requestId, data: { enabled: readAutoStartState() }, code: 0 };
       } catch (error: any) {
         return { requestId: reqData?.requestId, data: { enabled: false }, msg: error?.message, code: 1 };
       }
@@ -593,7 +718,7 @@ function main() {
         }
         const executable = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
         app.setLoginItemSettings({ openAtLogin: enabled, path: executable, args: [] });
-        const actual = Boolean(app.getLoginItemSettings().openAtLogin);
+        const actual = readAutoStartState();
         return { requestId: reqData?.requestId, data: { enabled: actual }, code: 0 };
       } catch (error: any) {
         return { requestId: reqData?.requestId, data: { enabled: false }, msg: error?.message, code: 1 };
@@ -1013,7 +1138,9 @@ function main() {
       const win = windowMap.get(windowId);
       if (win) {
         try {
-          await nutjs.keyboard.type(key);
+          await enqueueKeyboardTask(() =>
+            pasteTextToHost(String(key ?? ''))
+          );
           winWebContentsSend({
             windowId,
             channel: IPC_EVENT.response_keyboardType,
@@ -1045,7 +1172,7 @@ function main() {
       const win = windowMap.get(windowId);
       if (win) {
         try {
-          await nutjs.keyboard.pressKey(...key);
+          await enqueueKeyboardTask(() => nutjs.keyboard.pressKey(...key));
           winWebContentsSend({
             windowId,
             channel: IPC_EVENT.response_keyboardPressKey,
@@ -1077,7 +1204,7 @@ function main() {
       const win = windowMap.get(windowId);
       if (win) {
         try {
-          await nutjs.keyboard.releaseKey(...key);
+          await enqueueKeyboardTask(() => nutjs.keyboard.releaseKey(...key));
           winWebContentsSend({
             windowId,
             channel: IPC_EVENT.response_keyboardReleaseKey,
@@ -1091,6 +1218,39 @@ function main() {
             channel: IPC_EVENT.response_keyboardReleaseKey,
             requestId,
             data,
+            code: 1,
+            msg: JSON.stringify(error),
+          });
+        }
+      }
+    }
+  );
+
+  // 输入完整快捷键（如 Ctrl+C、Ctrl+V、Alt+Tab），一次完成按下与释放。
+  ipcMain.on(
+    IPC_EVENT.keyboardShortcut,
+    async (_event, reqData: IIpcRendererData) => {
+      console.log(`electron收到${IPC_EVENT.keyboardShortcut}`, reqData);
+      const { requestId, data } = reqData;
+      const { windowId, key } = data;
+      const win = windowMap.get(windowId);
+      if (win) {
+        try {
+          const keys = Array.isArray(key) ? key : [key];
+          await enqueueKeyboardTask(() => nutjs.keyboard.type(...keys));
+          winWebContentsSend({
+            windowId,
+            channel: IPC_EVENT.response_keyboardShortcut,
+            requestId,
+            data: { key },
+            code: 0,
+          });
+        } catch (error) {
+          winWebContentsSend({
+            windowId,
+            channel: IPC_EVENT.response_keyboardShortcut,
+            requestId,
+            data: { key },
             code: 1,
             msg: JSON.stringify(error),
           });
@@ -1560,40 +1720,6 @@ function main() {
 }
 
 app.on('ready', () => {
-  session.defaultSession.setCertificateVerifyProc((request, callback) => {
-    try {
-      if (request.hostname === '47.103.81.212') {
-        const certificate = new X509Certificate(request.certificate.data);
-        const fingerprint = certificate.fingerprint256
-          .replace(/:/g, '')
-          .toUpperCase();
-        if (fingerprint === DESKCONTROL_TLS_SHA256) {
-          callback(0);
-          return;
-        }
-      }
-    } catch (error) {
-      console.log('固定证书校验失败', error);
-    }
-    callback(request.errorCode === 0 ? 0 : -2);
-  });
-  // Chromium 的原生 WebSocket 不接受渲染器 extraHeaders；在会话层为云端 API 与
-  // Socket.IO 握手统一附加原生令牌，手机 H5 仍走 Caddy Basic 认证。
-  session.defaultSession.webRequest.onBeforeSendHeaders(
-    {
-      urls: ['https://47.103.81.212:8443/*', 'wss://47.103.81.212:8443/*'],
-    },
-    (details, callback) => {
-      const headers = { ...details.requestHeaders };
-      if (
-        NATIVE_GATE_TOKEN &&
-        /\/api(?:\/|$)|\/socket\.io\//.test(details.url)
-      ) {
-        headers['X-DeskControl-Gate'] = NATIVE_GATE_TOKEN;
-      }
-      callback({ requestHeaders: headers });
-    }
-  );
   powerMonitor.on('suspend', () => {
     windowMap.forEach((item) => {
       const windowId = item.id;

@@ -471,9 +471,26 @@
 
     <aside
       v-if="isMobileUi && mobilePanel === 'mouse'"
+      ref="mobileMousePanelRef"
       class="mobile-mouse-panel"
+      :class="{
+        'is-positioned': mobileMousePos.x >= 0,
+        dragging: mobileMouseDragging,
+        'buttons-open': mobileMouseButtonsOpen,
+      }"
+      :style="mobileMousePanelStyle"
+      @pointerdown="startMobileMouseDrag"
+      @pointermove="moveMobileMouseDrag"
+      @pointerup="endMobileMouseDrag"
+      @pointercancel="endMobileMouseDrag"
       @touchstart.stop
     >
+      <div
+        class="mobile-mouse-grip"
+        aria-label="拖动虚拟鼠标"
+      >
+        <span></span><span></span><span></span>
+      </div>
       <div class="mobile-mouse-wheel">
         <button
           type="button"
@@ -513,7 +530,26 @@
           class="mobile-mouse-dot"
         ></span>
       </div>
-      <div class="mobile-mouse-buttons">
+      <button
+        type="button"
+        class="mobile-mouse-more"
+        :aria-expanded="mobileMouseButtonsOpen"
+        @click.stop="toggleMobileMouseButtons"
+      >
+        <span>鼠标按键</span>
+        <svg
+          viewBox="0 0 24 24"
+          :class="{ open: mobileMouseButtonsOpen }"
+          aria-hidden="true"
+        >
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+      <div
+        v-if="mobileMouseButtonsOpen"
+        class="mobile-mouse-buttons"
+        @pointerdown.stop
+      >
         <button
           type="button"
           :disabled="isWatchMode"
@@ -555,7 +591,7 @@ import {
   getRandomString,
   windowReload,
 } from 'billd-utils';
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 
 import { ENGLISH_LETTER, NUT_KEY_MAP, WINDOW_ID_ENUM } from '@/constant';
@@ -627,11 +663,29 @@ const mobileKeyboardTab = ref<MobileKeyboardTab>('phone');
 const mobileSettingsOpen = ref(false);
 const mobileImeRef = ref<HTMLInputElement>();
 const mobileImeText = ref('');
-const mobileImeSentLength = ref(0);
+let mobileImeSentText = '';
 let mobileImeComposing = false;
+let mobileImeCommitTimer: ReturnType<typeof setTimeout> | undefined;
 let mobileScrollTimer: ReturnType<typeof setInterval> | undefined;
+const mobileMousePanelRef = ref<HTMLElement>();
+const mobileMousePos = reactive({ x: -1, y: -1 });
+const mobileMouseDragging = ref(false);
+const mobileMouseButtonsOpen = ref(false);
+let mobileMouseDragState: {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  originX: number;
+  originY: number;
+} | null = null;
 let mobilePadTouch: { x: number; y: number } | null = null;
 let mobilePadMoved = false;
+let mobilePadStartedAt = 0;
+let mobilePadLongPressTimer: ReturnType<typeof setTimeout> | undefined;
+let mobilePadTapTimer: ReturnType<typeof setTimeout> | undefined;
+let mobilePadLongPressHandled = false;
+let mobilePadDragStarted = false;
+let mobilePadLastTapAt = 0;
 const mobileQualityIndex = ref(1);
 const mobileQualityOptions = [
   { label: '流畅', bitrate: 1000, framerate: 20, resolution: 720 },
@@ -953,6 +1007,7 @@ function handleResize() {
   videoList.value.forEach((item) => {
     handleVideoElSize(item, false);
   });
+  nextTick(() => clampMobileMousePosition());
 }
 
 function init() {
@@ -1459,12 +1514,32 @@ function sendRemoteKeyRaw(key: any) {
     });
 }
 
+function sendRemoteShortcutRaw(keys: any[]) {
+  if (isWatchMode.value) return;
+  networkStore.rtcMap
+    .get(receiverId.value)
+    ?.dataChannelSend<WsBilldDeskBehaviorType['data']>({
+      requestId: getRandomString(8),
+      msgType: WsMsgTypeEnum.billdDeskBehavior,
+      data: {
+        roomId: roomId.value,
+        sender: mySocketId.value,
+        receiver: receiverId.value,
+        type: BilldDeskBehaviorEnum.keyboardShortcut,
+        key: keys,
+        x: 0,
+        y: 0,
+        amount: 0,
+      },
+    });
+}
+
 function sendRemoteSpecialKey(key: string) {
   if (remoteTargetIsAndroid.value) {
     sendRemoteKeyRaw(key);
     return;
   }
-  sendRemoteKeyRaw((NUT_KEY_MAP as Record<string, any>)[key] ?? key);
+  sendRemoteShortcutRaw([(NUT_KEY_MAP as Record<string, any>)[key] ?? key]);
 }
 
 function sendRemoteShortcut(names: string[]) {
@@ -1472,7 +1547,7 @@ function sendRemoteShortcut(names: string[]) {
   const keys = names.map(
     (name) => (NUT_KEY_MAP as Record<string, any>)[name] ?? name
   );
-  sendRemoteKeyRaw(keys);
+  sendRemoteShortcutRaw(keys);
 }
 
 function sendRemoteKeyName(name: string) {
@@ -1914,8 +1989,106 @@ function handleTouchRightClick() {
   );
 }
 
+const mobileMousePanelStyle = computed(() =>
+  mobileMousePos.x >= 0
+    ? { left: `${mobileMousePos.x}px`, top: `${mobileMousePos.y}px` }
+    : {}
+);
+
+function mobileSidebarWidth() {
+  const sidebar = document.querySelector('.mobile-sidebar');
+  return sidebar ? sidebar.getBoundingClientRect().width : 0;
+}
+
+function clampMobileMousePosition() {
+  const panel = mobileMousePanelRef.value;
+  if (!panel || mobileMousePos.x < 0) return;
+  const rect = panel.getBoundingClientRect();
+  const maxX = Math.max(
+    8,
+    window.innerWidth - mobileSidebarWidth() - rect.width - 8
+  );
+  const maxY = Math.max(8, window.innerHeight - rect.height - 8);
+  mobileMousePos.x = Math.min(maxX, Math.max(8, mobileMousePos.x));
+  mobileMousePos.y = Math.min(maxY, Math.max(8, mobileMousePos.y));
+}
+
+function positionMobileMousePanel() {
+  const panel = mobileMousePanelRef.value;
+  if (!panel) return;
+  const rect = panel.getBoundingClientRect();
+  if (mobileMousePos.x < 0) {
+    mobileMousePos.x = Math.max(
+      8,
+      window.innerWidth -
+        mobileSidebarWidth() -
+        rect.width -
+        Math.max(16, window.innerWidth * 0.025)
+    );
+    mobileMousePos.y = Math.max(8, (window.innerHeight - rect.height) / 2);
+  }
+  clampMobileMousePosition();
+}
+
+function toggleMobileMouseButtons() {
+  mobileMouseButtonsOpen.value = !mobileMouseButtonsOpen.value;
+  nextTick(() => clampMobileMousePosition());
+}
+
+function startMobileMouseDrag(event: PointerEvent) {
+  if (event.button !== 0 && event.pointerType === 'mouse') return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('button, .mobile-mouse-pad')) return;
+  const panel = mobileMousePanelRef.value;
+  if (!panel) return;
+  const rect = panel.getBoundingClientRect();
+  mobileMousePos.x = rect.left;
+  mobileMousePos.y = rect.top;
+  mobileMouseDragging.value = true;
+  mobileMouseDragState = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    originX: rect.left,
+    originY: rect.top,
+  };
+  try {
+    panel.setPointerCapture(event.pointerId);
+  } catch (error) {
+    // 某些 WebView 不支持 pointer capture 时仍可通过指针移动事件拖动。
+  }
+}
+
+function moveMobileMouseDrag(event: PointerEvent) {
+  const state = mobileMouseDragState;
+  if (!state || state.pointerId !== event.pointerId) return;
+  mobileMousePos.x = state.originX + event.clientX - state.startX;
+  mobileMousePos.y = state.originY + event.clientY - state.startY;
+  clampMobileMousePosition();
+}
+
+function endMobileMouseDrag(event: PointerEvent) {
+  const state = mobileMouseDragState;
+  if (!state || state.pointerId !== event.pointerId) return;
+  mobileMouseDragState = null;
+  mobileMouseDragging.value = false;
+  try {
+    mobileMousePanelRef.value?.releasePointerCapture(event.pointerId);
+  } catch (error) {
+    // 已释放时忽略。
+  }
+}
+
 function closeMobilePanel() {
   stopMobileScroll();
+  clearTimeout(mobileImeCommitTimer);
+  clearMobilePadTimers();
+  mobilePadTouch = null;
+  mobilePadMoved = false;
+  mobilePadLongPressHandled = false;
+  mobilePadDragStarted = false;
+  mobileMouseDragState = null;
+  mobileMouseDragging.value = false;
   mobilePanel.value = 'none';
   mobileSettingsOpen.value = false;
   mobileImeComposing = false;
@@ -1956,6 +2129,9 @@ function toggleMobilePanel(panel: Exclude<MobilePanel, 'none'>) {
   mobileSettingsOpen.value = false;
   if (panel === 'keyboard') {
     focusMobileIme();
+  } else if (panel === 'mouse') {
+    mobileImeRef.value?.blur();
+    nextTick(() => positionMobileMousePanel());
   } else {
     mobileImeRef.value?.blur();
   }
@@ -1971,31 +2147,54 @@ function selectMobileKeyboardTab(tab: MobileKeyboardTab) {
 }
 
 function syncMobileImeValue(value: string, input?: HTMLInputElement) {
-  const sentLength = mobileImeSentLength.value;
-  if (value.length > sentLength) {
-    sendRemoteTextValue(value.slice(sentLength));
-  } else if (value.length < sentLength) {
-    for (let i = value.length; i < sentLength; i += 1) {
-      sendRemoteSpecialKey('Backspace');
-    }
+  clearTimeout(mobileImeCommitTimer);
+  const sent = mobileImeSentText;
+  if (value === sent) return;
+  let common = 0;
+  while (
+    common < sent.length &&
+    common < value.length &&
+    sent[common] === value[common]
+  ) {
+    common += 1;
   }
-  mobileImeSentLength.value = value.length;
+  // 组合输入会把手机上的拼音替换成汉字，先退格删掉旧内容，再发送最新文本。
+  for (let i = common; i < sent.length; i += 1) {
+    sendRemoteSpecialKey('Backspace');
+  }
+  const appended = value.slice(common);
+  if (appended) sendRemoteTextValue(appended);
+  mobileImeSentText = value;
   if (value.length >= 48 && input) {
     input.value = '';
     mobileImeText.value = '';
-    mobileImeSentLength.value = 0;
+    mobileImeSentText = '';
   }
 }
 
 function handleMobileImeInput(event: Event) {
   const input = event.target as HTMLInputElement;
   mobileImeText.value = input.value;
-  if (mobileImeComposing || (event as InputEvent).isComposing) return;
+  const composing =
+    mobileImeComposing || Boolean((event as InputEvent).isComposing);
+  mobileImeComposing = composing;
+  clearTimeout(mobileImeCommitTimer);
+  if (composing) {
+    // 部分 Android 输入法只发送 isComposing 的 input 事件而不派发 compositionend，
+    // 停顿后兜底提交，避免整段输入一直停留在手机本地。
+    mobileImeCommitTimer = setTimeout(() => {
+      mobileImeComposing = false;
+      const current = mobileImeRef.value;
+      syncMobileImeValue(current?.value || mobileImeText.value, current);
+    }, 700);
+    return;
+  }
   syncMobileImeValue(input.value, input);
 }
 
 function handleMobileImeCompositionEnd(event: CompositionEvent) {
   mobileImeComposing = false;
+  clearTimeout(mobileImeCommitTimer);
   const input = event.target as HTMLInputElement;
   mobileImeText.value = input.value;
   syncMobileImeValue(input.value, input);
@@ -2003,10 +2202,14 @@ function handleMobileImeCompositionEnd(event: CompositionEvent) {
 
 function handleMobileImeEnter() {
   if (mobileImeComposing) return;
+  clearTimeout(mobileImeCommitTimer);
+  if (mobileImeText.value) {
+    syncMobileImeValue(mobileImeText.value, mobileImeRef.value);
+  }
   sendRemoteSpecialKey('Enter');
   if (mobileImeRef.value) mobileImeRef.value.value = '';
   mobileImeText.value = '';
-  mobileImeSentLength.value = 0;
+  mobileImeSentText = '';
 }
 
 function mobileShowAllWindows() {
@@ -2075,12 +2278,50 @@ function mobileDoubleClick() {
   );
 }
 
+function clearMobilePadTimers() {
+  clearTimeout(mobilePadLongPressTimer);
+  clearTimeout(mobilePadTapTimer);
+  mobilePadLongPressTimer = undefined;
+  mobilePadTapTimer = undefined;
+}
+
 function handleMobileMousePadStart(event: TouchEvent) {
   if (isWatchMode.value) return;
   const touch = event.touches[0];
   if (!touch) return;
+  clearMobilePadTimers();
   mobilePadTouch = { x: touch.clientX, y: touch.clientY };
   mobilePadMoved = false;
+  mobilePadLongPressHandled = false;
+  mobilePadDragStarted = false;
+  mobilePadStartedAt = Date.now();
+  if (touchDragMode.value) {
+    mobilePadDragStarted = true;
+    sendTouchBehavior(
+      BilldDeskBehaviorEnum.pressButtonLeft,
+      touchLastPoint.x,
+      touchLastPoint.y
+    );
+    return;
+  }
+  mobilePadLongPressTimer = setTimeout(() => {
+    if (
+      !mobilePadTouch ||
+      mobilePadMoved ||
+      touchDragMode.value ||
+      Date.now() - mobilePadStartedAt < 480
+    ) {
+      return;
+    }
+    mobilePadLongPressHandled = true;
+    mobilePadLastTapAt = 0;
+    handleTouchRightClick();
+    try {
+      navigator.vibrate?.(15);
+    } catch (error) {
+      // 部分 WebView 不支持震动，忽略即可。
+    }
+  }, 520);
 }
 
 function handleMobileMousePadMove(event: TouchEvent) {
@@ -2090,7 +2331,13 @@ function handleMobileMousePadMove(event: TouchEvent) {
   const dx = touch.clientX - mobilePadTouch.x;
   const dy = touch.clientY - mobilePadTouch.y;
   if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
-  mobilePadMoved = true;
+  if (!mobilePadMoved && Math.hypot(dx, dy) > 3) {
+    mobilePadMoved = true;
+    clearTimeout(mobilePadLongPressTimer);
+    mobilePadLongPressTimer = undefined;
+    clearTimeout(mobilePadTapTimer);
+    mobilePadTapTimer = undefined;
+  }
   const rect = videoWrapRef.value?.getBoundingClientRect();
   const scale = rect
     ? 1000 / Math.max(1, Math.min(rect.width, rect.height))
@@ -2113,10 +2360,39 @@ function handleMobileMousePadMove(event: TouchEvent) {
 
 function handleMobileMousePadEnd() {
   if (!mobilePadTouch) return;
+  clearTimeout(mobilePadLongPressTimer);
+  mobilePadLongPressTimer = undefined;
   const moved = mobilePadMoved;
+  const longPressed = mobilePadLongPressHandled;
+  const dragStarted = mobilePadDragStarted;
   mobilePadTouch = null;
   mobilePadMoved = false;
-  if (!moved) mobileLeftClick();
+  mobilePadLongPressHandled = false;
+  mobilePadDragStarted = false;
+  if (dragStarted) {
+    sendTouchBehavior(
+      BilldDeskBehaviorEnum.releaseButtonLeft,
+      touchLastPoint.x,
+      touchLastPoint.y
+    );
+    return;
+  }
+  if (longPressed || moved) return;
+  const now = Date.now();
+  if (now - mobilePadLastTapAt < 320) {
+    mobilePadLastTapAt = 0;
+    clearTimeout(mobilePadTapTimer);
+    mobilePadTapTimer = undefined;
+    mobileDoubleClick();
+    return;
+  }
+  mobilePadLastTapAt = now;
+  clearTimeout(mobilePadTapTimer);
+  mobilePadTapTimer = setTimeout(() => {
+    mobilePadTapTimer = undefined;
+    mobilePadLastTapAt = 0;
+    mobileLeftClick();
+  }, 230);
 }
 </script>
 
@@ -2904,25 +3180,99 @@ function handleMobileMousePadEnd() {
   align-items: center;
   gap: 12px;
   box-sizing: border-box;
-  width: clamp(140px, 19vw, 176px);
-  padding: 18px 16px 14px;
-  border-radius: 38px;
-  background: rgba(235, 240, 246, 0.9);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32);
+  width: clamp(152px, 20vw, 188px);
+  max-height: calc(100dvh - 16px);
+  padding: 12px 16px 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  border-radius: 42px;
+  background: rgba(239, 244, 249, 0.68);
+  box-shadow:
+    0 18px 46px rgba(21, 36, 56, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
   color: #1f2937;
   transform: translateY(-50%);
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  touch-action: none;
+  transition:
+    box-shadow 0.16s ease,
+    background-color 0.16s ease;
+
+  &.is-positioned {
+    right: auto;
+    left: 0;
+    top: 0;
+    transform: none;
+  }
+
+  &.dragging {
+    background: rgba(245, 249, 253, 0.78);
+    box-shadow:
+      0 24px 54px rgba(15, 29, 48, 0.3),
+      inset 0 1px 0 rgba(255, 255, 255, 0.62);
+  }
+
+  &.buttons-open {
+    gap: 8px;
+    padding: 10px 16px 12px;
+  }
+
+  &.buttons-open .mobile-mouse-wheel {
+    width: 56px;
+    height: clamp(82px, 25vh, 132px);
+  }
+
+  &.buttons-open .mobile-mouse-pad {
+    gap: 9px 16px;
+    padding: 12px 18px;
+  }
+
+  &.buttons-open .mobile-mouse-more {
+    height: 20px;
+  }
+
+  &.buttons-open .mobile-mouse-buttons button {
+    height: 34px;
+  }
+
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.mobile-mouse-grip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 10px;
+  margin-bottom: -3px;
+  cursor: grab;
+
+  span {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: rgba(120, 137, 155, 0.55);
+  }
 }
 
 .mobile-mouse-wheel {
   display: flex;
   flex-direction: column;
-  width: 58px;
-  height: clamp(96px, 36vh, 150px);
+  width: 60px;
+  height: clamp(104px, 33vh, 162px);
   overflow: hidden;
-  border-radius: 29px;
-  background: linear-gradient(180deg, #12c98b 0%, #0ea371 100%);
-  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);
+  border-radius: 30px;
+  background: linear-gradient(180deg, #10ce8f 0%, #08b77e 100%);
+  box-shadow:
+    0 8px 18px rgba(12, 181, 130, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
 
   button {
     display: grid;
@@ -2935,61 +3285,106 @@ function handleMobileMousePadEnd() {
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
 
+    &:active {
+      background: rgba(0, 0, 0, 0.06);
+    }
+
     &:first-child {
-      border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.24);
     }
   }
 
   svg {
-    width: 28px;
-    height: 28px;
+    width: 25px;
+    height: 25px;
     fill: #fff;
   }
 }
 
 .mobile-mouse-pad {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 13px 16px;
   justify-items: center;
+  align-items: center;
   box-sizing: border-box;
   width: 100%;
-  padding: 12px 8px;
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.38);
+  padding: 17px 18px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.34);
   touch-action: none;
 }
 
 .mobile-mouse-dot {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: #9ca3af;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  background: #8993a1;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.mobile-mouse-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 24px;
+  margin-top: -3px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: rgba(31, 41, 55, 0.62);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+
+  svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 0.16s ease;
+
+    &.open {
+      transform: rotate(180deg);
+    }
+  }
 }
 
 .mobile-mouse-buttons {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 6px;
+  gap: 7px;
   width: 100%;
+  margin-top: -2px;
 
   button {
-    height: 36px;
+    height: 38px;
     padding: 0;
-    border: 0;
-    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.58);
+    border-radius: 13px;
     outline: 0;
-    background: rgba(255, 255, 255, 0.72);
+    background: rgba(255, 255, 255, 0.76);
     color: #27303d;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
 
+    &:active {
+      background: rgba(255, 255, 255, 0.96);
+    }
+
     &.active {
-      background: #11b981;
+      background: #0dbf87;
       color: #fff;
+      border-color: rgba(255, 255, 255, 0.4);
     }
 
     &:disabled {

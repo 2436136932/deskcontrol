@@ -164,6 +164,15 @@ export const useIpcRendererSend = () => {
     });
   }
 
+  function keyboardShortcut({ windowId, key }) {
+    ipcRendererSend({
+      windowId,
+      channel: IPC_EVENT.keyboardShortcut,
+      requestId: getRandomString(8),
+      data: { key },
+    });
+  }
+
   function mouseReleaseButtonLeft({ windowId }) {
     ipcRendererSend({
       windowId,
@@ -243,6 +252,8 @@ export const useIpcRendererSend = () => {
       keyboardPressKey({ windowId, key: data.key });
     } else if (data.type === BilldDeskBehaviorEnum.keyboardReleaseKey) {
       keyboardReleaseKey({ windowId, key: data.key });
+    } else if (data.type === BilldDeskBehaviorEnum.keyboardShortcut) {
+      keyboardShortcut({ windowId, key: data.key });
     } else if (data.type === BilldDeskBehaviorEnum.scrollDown) {
       mouseScrollDown({ windowId, amount: data.amount });
     } else if (data.type === BilldDeskBehaviorEnum.scrollUp) {
@@ -269,6 +280,7 @@ export const useIpcRendererSend = () => {
     mouseSetPosition,
     keyboardPressKey,
     keyboardReleaseKey,
+    keyboardShortcut,
     keyboardType,
     handleOpenDevTools,
     handlesetAlwaysOnTop,

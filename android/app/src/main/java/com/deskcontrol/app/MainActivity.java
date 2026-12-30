@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_MEDIA_PROJECTION = 41011;
     private static final int REQUEST_NOTIFICATION_PERMISSION = 41012;
     private WebView webView;
-    private String appVersion = "1.1.7";
+    private String appVersion = "1.2.0";
     private boolean pendingCaptureRequest = false;
     private static final String UPDATE_PREFS = "deskcontrol_update";
     private static final String UPDATE_ID_KEY = "download_id";
@@ -170,9 +170,7 @@ public class MainActivity extends Activity {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
-            if ("https".equals(uri.getScheme())
-                    && "47.103.81.212".equals(uri.getHost())
-                    && uri.getPort() == 8443) {
+            if ("https".equals(uri.getScheme())) {
                 return false;
             }
             openExternal(uri);

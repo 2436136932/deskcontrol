@@ -1,13 +1,13 @@
 {
   "name": "deskcontrol",
-  "version": "1.1.7",
+  "version": "1.2.0",
   "description": "DeskControl 自托管远程桌面客户端",
   "private": true,
   "repository": {
     "type": "git",
     "url": "https://github.com/2436136932/deskcontrol.git"
   },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "author": "2436136932 (https://github.com/2436136932)",
   "type": "module",
   "main": "electron-dist/index.cjs",
@@ -25,8 +25,10 @@
     "cz": "cz",
     "dev": "rimraf electron-dist dist && vite",
     "gen-icons": "electron-icon-builder --input=./build/source/deskcontrol.png --output=./build/ --flatten",
-    "lint": "eslint . --config ./eslint.config.js --cache",
-    "lint:fix": "eslint . --config ./eslint.config.js --cache --fix",
+    "lint": "eslint src electron-main --config ./eslint.config.js --cache",
+    "lint:fix": "eslint src electron-main --config ./eslint.config.js --cache --fix",
+    "lint:ci": "eslint src electron-main --config ./eslint.ci.config.js",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "preview": "vite preview",
     "release": "standard-version"
   },

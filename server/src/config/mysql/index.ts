@@ -61,13 +61,11 @@ export const connectMysql = async (init = false) => {
   if (init) {
     await createDb();
     loadAllModel();
-    require('@/model/relation');
     await initDb('force', sequelize);
     return;
   }
   await sequelize.authenticate({ logging: false });
   loadAllModel();
-  require('@/model/relation');
   // await initDb('alert', sequelize);
   console.log(chalkSUCCESS(msg(true)));
 };

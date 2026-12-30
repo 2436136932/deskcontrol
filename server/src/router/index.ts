@@ -1,9 +1,10 @@
-import fs from 'fs';
-
 import Router from 'koa-router';
 
-import { PROJECT_ENV, PROJECT_ENV_ENUM, PROJECT_NAME } from '@/constant';
-import { chalkERROR, chalkINFO, chalkSUCCESS } from '@/utils/chalkTip';
+import { PROJECT_ENV, PROJECT_NAME } from '@/constant';
+import { chalkINFO, chalkSUCCESS } from '@/utils/chalkTip';
+
+import accountRouter from './account.router';
+import deskVersionRouter from './deskVersion.router';
 
 const router = new Router();
 
@@ -14,32 +15,16 @@ export function loadAllRoutes(app) {
     };
     await next();
   });
-  app.use(router.routes()).use(router.allowedMethods()); // 每一个router都要配置routes()和allowedMethods()
+  app.use(router.routes()).use(router.allowedMethods());
 
-  const err: string[] = [];
-  fs.readdirSync(__dirname).forEach((file) => {
-    try {
-      if (PROJECT_ENV === PROJECT_ENV_ENUM.development) {
-        if (file === 'index.ts') return;
-      } else if (PROJECT_ENV === PROJECT_ENV_ENUM.prod) {
-        if (file === 'index.js') return;
-      } else if (file === 'index.js') return;
-
-      const allRouter = require(`./${file}`).default;
-      app.use(allRouter.routes()).use(allRouter.allowedMethods()); // allRouter也要配置routes()和allowedMethods()
-      // router.use('/front', allRouter.routes()).use(allRouter.allowedMethods()); // front的router也要配置routes()和allowedMethods()
-      // router.use('/admin', allRouter.routes()).use(allRouter.allowedMethods()); // admin的router也要配置routes()和allowedMethods()
-      console.log(chalkINFO(`加载路由: ${file}`));
-    } catch (error) {
-      err.push(file);
-      console.log(chalkERROR(`加载路由: ${file}出错!`));
-      console.log(error);
-    }
+  // 显式注册，禁止再通过扫描目录把遗留直播/支付等路由加载进来。
+  const routes = [
+    { name: 'account', router: accountRouter },
+    { name: 'deskVersion', router: deskVersionRouter },
+  ];
+  routes.forEach(({ name, router: item }) => {
+    app.use(item.routes()).use(item.allowedMethods());
+    console.log(chalkINFO(`加载路由: ${name}`));
   });
-  if (err.length) {
-    console.log(chalkERROR(`加载路由: ${err.toString()}出错！`));
-    throw new Error('');
-  } else {
-    console.log(chalkSUCCESS('加载所有路由成功！'));
-  }
+  console.log(chalkSUCCESS('加载所有路由成功！'));
 }

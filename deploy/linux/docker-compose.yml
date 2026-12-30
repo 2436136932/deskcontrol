@@ -55,8 +55,8 @@ services:
       DC_JWT_SECRET: ${JWT_SECRET}
       DC_SERVER_NAME: ${SERVER_NAME}
       DC_TURN_URLS: ${TURN_URLS}
-      DC_TURN_USERNAME: ${TURN_USERNAME}
-      DC_TURN_CREDENTIAL: ${TURN_CREDENTIAL}
+      DC_TURN_STATIC_SECRET: ${TURN_STATIC_SECRET}
+      DC_TURN_TTL: ${TURN_TTL:-3600}
     depends_on:
       mysql:
         condition: service_healthy

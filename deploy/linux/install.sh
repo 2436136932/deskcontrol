@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DeskControl v1.1.7 fresh Linux cloud instance installer.
+# DeskControl v1.2.0 fresh Linux cloud instance installer.
 # Examples:
 #   sudo bash install.sh --domain desk.example.com --email admin@example.com --name "My Desk"
 #   sudo bash install.sh --ip 203.0.113.10 --name "Test Server"
@@ -60,8 +60,8 @@ MYSQL_ROOT_PASSWORD="$(openssl rand -hex 24)"
 MYSQL_PASSWORD="$(openssl rand -hex 24)"
 REDIS_PASSWORD="$(openssl rand -hex 24)"
 JWT_SECRET="$(openssl rand -hex 48)"
-TURN_USERNAME="deskcontrol"
-TURN_CREDENTIAL="$(openssl rand -hex 20)"
+TURN_STATIC_SECRET="$(openssl rand -hex 32)"
+TURN_TTL="3600"
 MYSQL_DATABASE="deskcontrol"
 MYSQL_USER="deskcontrol"
 PUBLIC_HOST="$DOMAIN"
@@ -85,18 +85,18 @@ MYSQL_USER=$MYSQL_USER
 MYSQL_PASSWORD=$MYSQL_PASSWORD
 REDIS_PASSWORD=$REDIS_PASSWORD
 JWT_SECRET=$JWT_SECRET
-TURN_USERNAME=$TURN_USERNAME
-TURN_CREDENTIAL=$TURN_CREDENTIAL
+TURN_STATIC_SECRET=$TURN_STATIC_SECRET
+TURN_TTL=$TURN_TTL
 TURN_URLS=$TURN_URLS
 EOF
 chmod 600 .env
 cat > runtime/turnserver.conf <<EOF
 listening-port=3478
 fingerprint
-lt-cred-mech
+use-auth-secret
+static-auth-secret=$TURN_STATIC_SECRET
 realm=deskcontrol
 server-name=DeskControl TURN
-user=$TURN_USERNAME:$TURN_CREDENTIAL
 min-port=49200
 max-port=49250
 external-ip=$PUBLIC_IP
@@ -104,6 +104,19 @@ no-cli
 no-tls
 no-dtls
 no-multicast-peers
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=198.18.0.0-198.19.255.255
+denied-peer-ip=224.0.0.0-239.255.255.255
+denied-peer-ip=240.0.0.0-255.255.255.255
+denied-peer-ip=::1
+denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff
+denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 EOF
 if [[ "$MODE" == "domain" ]]; then
   cp Caddyfile.domain runtime/Caddyfile
@@ -147,7 +160,7 @@ if [[ "$READY" != "1" ]]; then
 fi
 cat <<EOF
 
-DeskControl v1.1.7 fresh instance is ready.
+DeskControl v1.2.0 fresh instance is ready.
 
 Client / admin URL : $PUBLIC_URL
 Admin username     : admin

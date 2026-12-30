@@ -5,6 +5,7 @@ import sequelize from '@/config/mysql';
 import { redisClient } from '@/config/redis';
 import { REDIS_PREFIX_ENV } from '@/constant';
 import { CustomError } from '@/model/customError.model';
+import { buildTurnIceServers, evaluateLoginFailure, isDeviceQuotaExceeded, isTempPasswordDue } from '@/utils/security';
 
 const ACCOUNT_API_VERSION = '1.1.0';
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -43,7 +44,7 @@ function verifyPassword(password: string, stored: string) {
     if (!salt || !expected) return false;
     const actual = crypto.scryptSync(password, salt, 32);
     const expectedBytes = Buffer.from(expected, 'hex');
-    return actual.length === expectedBytes.length && crypto.timingSafeEqual(actual, expectedBytes);
+    return actual.length === expectedBytes.length && crypto.timingSafeEqual(actual as any, expectedBytes as any);
   } catch (error) {
     return false;
   }
@@ -247,6 +248,8 @@ export const accountService = {
         }
       );
     }
+    await this.addColumnIfMissing('dc_server_meta', 'login_max_attempts', 'INT NOT NULL DEFAULT 5');
+    await this.addColumnIfMissing('dc_server_meta', 'login_lock_minutes', 'INT NOT NULL DEFAULT 15');
   },
 
   async getServerInfo() {
@@ -258,11 +261,9 @@ export const accountService = {
       .split(',')
       .map((v) => v.trim())
       .filter(Boolean);
-    const username = process.env.DC_TURN_USERNAME || '';
-    const credential = process.env.DC_TURN_CREDENTIAL || '';
-    const iceServers = urls.length && username && credential
-      ? [{ urls, username, credential }]
-      : [];
+    const staticSecret = process.env.DC_TURN_STATIC_SECRET || process.env.DC_TURN_SECRET || '';
+    const ttl = Math.max(60, Math.min(86400, Number(process.env.DC_TURN_TTL || 3600)));
+    const iceServers = buildTurnIceServers(urls, staticSecret, ttl);
     return {
       serverId: row.server_id,
       name: row.name,
@@ -271,6 +272,104 @@ export const accountService = {
       accountDevices: ['windows', 'android'],
       iceServers,
     };
+  },
+
+  async getSecurityPolicy() {
+    const rows: any[] = await sequelize.query(
+      'SELECT login_max_attempts, login_lock_minutes FROM dc_server_meta WHERE id = 1',
+      { type: QueryTypes.SELECT }
+    );
+    const row = rows[0] || {};
+    return {
+      loginMaxAttempts: Math.max(1, Number(row.login_max_attempts || 5)),
+      loginLockMinutes: Math.max(1, Number(row.login_lock_minutes || 15)),
+    };
+  },
+
+  async getAdminSettings() {
+    return { ...(await this.getServerInfo()), ...(await this.getSecurityPolicy()) };
+  },
+
+  async updateSecurityPolicy(payload: any) {
+    const current = await this.getSecurityPolicy();
+    const next = {
+      loginMaxAttempts:
+        payload.loginMaxAttempts === undefined ? current.loginMaxAttempts : Number(payload.loginMaxAttempts),
+      loginLockMinutes:
+        payload.loginLockMinutes === undefined ? current.loginLockMinutes : Number(payload.loginLockMinutes),
+    };
+    if (!Number.isInteger(next.loginMaxAttempts) || next.loginMaxAttempts < 1 || next.loginMaxAttempts > 20) {
+      throw new CustomError('连续输错次数需为 1-20 的整数', 400, 400);
+    }
+    if (!Number.isInteger(next.loginLockMinutes) || next.loginLockMinutes < 1 || next.loginLockMinutes > 1440) {
+      throw new CustomError('锁定时长需为 1-1440 分钟的整数', 400, 400);
+    }
+    await sequelize.query(
+      'UPDATE dc_server_meta SET login_max_attempts = :maxAttempts, login_lock_minutes = :lockMinutes WHERE id = 1',
+      { replacements: { maxAttempts: next.loginMaxAttempts, lockMinutes: next.loginLockMinutes } }
+    );
+    return next;
+  },
+
+  async consumeRateLimit(key: string, limit: number, windowSeconds: number) {
+    const redisKey = `${REDIS_PREFIX_ENV}rate_limit___${key}`;
+    const count = await redisClient.incr(redisKey);
+    if (count === 1) await redisClient.expire(redisKey, windowSeconds);
+    if (count > limit) throw new CustomError('请求过于频繁，请稍后再试', 429, 429);
+  },
+
+  lockKey(scope: string, key: string) {
+    return `${REDIS_PREFIX_ENV}login_lock___${scope}___${key}`;
+  },
+
+  attemptKey(scope: string, key: string) {
+    return `${REDIS_PREFIX_ENV}login_attempt___${scope}___${key}`;
+  },
+
+  async assertLoginAllowed(scope: string, key: string) {
+    const ttl = await redisClient.ttl(this.lockKey(scope, key));
+    if (ttl > 0) {
+      const minutes = Math.max(1, Math.ceil(ttl / 60));
+      throw new CustomError(`密码连续输错次数过多，请 ${minutes} 分钟后再试`, 423, 423);
+    }
+  },
+
+  async recordLoginFailure(scope: string, key: string) {
+    const policy = await this.getSecurityPolicy();
+    const attemptKey = this.attemptKey(scope, key);
+    const count = await redisClient.incr(attemptKey);
+    const windowSeconds = policy.loginLockMinutes * 60;
+    if (count === 1) await redisClient.expire(attemptKey, windowSeconds);
+    const result = evaluateLoginFailure(count, policy.loginMaxAttempts, policy.loginLockMinutes);
+    if (result.locked) {
+      await redisClient.setEx(this.lockKey(scope, key), result.lockSeconds, '1');
+      await redisClient.del(attemptKey);
+      throw new CustomError(`密码连续输错 ${policy.loginMaxAttempts} 次，账号已锁定 ${policy.loginLockMinutes} 分钟`, 423, 423);
+    }
+    return result.remaining;
+  },
+
+  async resetLoginFailures(scope: string, key: string) {
+    await redisClient.del(this.attemptKey(scope, key));
+    await redisClient.del(this.lockKey(scope, key));
+  },
+
+  async verifyTempCredential(uuid: string, password: string, ip = '') {
+    const key = `${uuid}:${ip}`;
+    await this.assertLoginAllowed('temp', key);
+    const scheduled = await this.checkScheduledRotation(String(uuid || ''));
+    const rows: any[] = scheduled
+      ? await sequelize.query(
+          'SELECT * FROM desk_user WHERE uuid = :uuid AND password = :password AND status = 1 AND deleted_at IS NULL LIMIT 1',
+          { replacements: { uuid, password }, type: QueryTypes.SELECT }
+        )
+      : [];
+    if (!rows.length) {
+      await this.recordLoginFailure('temp', key);
+      return null;
+    }
+    await this.resetLoginFailures('temp', key);
+    return rows[0];
   },
 
   async userSessionByToken(token: string) {
@@ -430,10 +529,7 @@ export const accountService = {
 
   async ensureTempRotation(row: any) {
     if (!row) return row;
-    if (row.temp_rule === 'timed' && row.temp_next_rotate_at) {
-      const due = new Date(row.temp_next_rotate_at).getTime() <= Date.now();
-      if (due) return this.rotateTempPassword(row);
-    }
+    if (isTempPasswordDue(row)) return this.rotateTempPassword(row);
     return row;
   },
 
@@ -540,7 +636,7 @@ export const accountService = {
           { replacements: { userId }, type: QueryTypes.SELECT, transaction }
         );
         if (!counts.length) throw new CustomError('账号不存在或已停用', 403, 403);
-        if (Number(countRows[0].total) >= Number(counts[0].device_limit)) {
+        if (isDeviceQuotaExceeded(Number(countRows[0].total), Number(counts[0].device_limit))) {
           throw new CustomError('设备数量已达上限，请删除旧设备或联系管理员调整', 409, 409);
         }
       }

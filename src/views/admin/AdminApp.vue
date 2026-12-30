@@ -13,7 +13,7 @@
       class="center-card login-card"
     >
       <div class="brand">DeskControl <b>管理台</b></div>
-      <div class="muted">服务器管理端 · v1.1.7</div>
+      <div class="muted">服务器管理端 · v1.2.0</div>
       <template v-if="origin">
         <label>管理员账号</label>
         <input
@@ -216,6 +216,16 @@
               <div><strong>服务器显示名称</strong><p>显示在客户端和登录页，便于用户区分多个服务器。</p></div>
               <div class="row"><input v-model.trim="serverNameEdit" class="input" maxlength="32" /><button class="btn primary" :disabled="busy" @click="saveServerName">保存</button></div>
             </div>
+            <div class="setting-row">
+              <div><strong>登录失败锁定</strong><p>同一账号在同一 IP 连续输错密码达到次数后锁定指定分钟数；登录成功或锁定期结束后自动清零。</p></div>
+              <div class="row security-policy-row">
+                <input v-model.number="settings.loginMaxAttempts" class="input policy-input" type="number" min="1" max="20" />
+                <span>次</span>
+                <input v-model.number="settings.loginLockMinutes" class="input policy-input" type="number" min="1" max="1440" />
+                <span>分钟</span>
+                <button class="btn primary" :disabled="busy" @click="saveSecurityPolicy">保存</button>
+              </div>
+            </div>
             <div class="setting-info">
               <div><span>服务器 ID</span><code>{{ settings.serverId }}</code></div>
               <div><span>协议版本</span><code>v{{ settings.apiVersion }}</code></div>
@@ -245,7 +255,7 @@ const error = ref('');
 const origin = ref('');
 const token = ref(getAdminToken());
 const session = reactive({ username: '', mustChangePassword: false });
-const settings = reactive<any>({ name: '', serverId: '', apiVersion: '', registrationEnabled: false });
+const settings = reactive<any>({ name: '', serverId: '', apiVersion: '', registrationEnabled: false, loginMaxAttempts: 5, loginLockMinutes: 15 });
 const serverName = ref('');
 const serverNameEdit = ref('');
 const loginForm = reactive({ username: '', password: '' });
@@ -476,6 +486,19 @@ function saveServerName() {
   return runAction(() => adminRequest('/settings', { method: 'PUT', body: { name: serverNameEdit.value } }), '服务器名称已保存');
 }
 
+function saveSecurityPolicy() {
+  return runAction(
+    () => adminRequest('/settings', {
+      method: 'PUT',
+      body: {
+        loginMaxAttempts: settings.loginMaxAttempts,
+        loginLockMinutes: settings.loginLockMinutes,
+      },
+    }),
+    '登录失败锁定策略已保存'
+  );
+}
+
 async function saveAdminAccount() {
   error.value = '';
   const username = adminForm.username.trim().toLowerCase();
@@ -656,6 +679,9 @@ tr.disabled td { opacity:.62; }
 .admin-account-grid label { display:flex; flex-direction:column; gap:6px; color:#a5a694; font-size:12px; }
 .admin-account-grid .input { width:100%; }
 .admin-account-actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:16px; }
+.security-policy-row { flex-wrap:wrap; justify-content:flex-end; }
+.security-policy-row .policy-input { width:78px; flex:none; }
+.security-policy-row span { color:#a5a694; font-size:12px; }
 .setting-row { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:17px 0; border-bottom:1px solid rgba(255,255,255,.07); }
 .setting-row strong { font-size:14px; }
 .setting-row p { margin:4px 0 0; color:#8d907d; font-size:12px; line-height:1.6; max-width:600px; }

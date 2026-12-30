@@ -56,6 +56,8 @@ class AccountController {
   }
 
   serverInfo = async (ctx: ParameterizedContext, next) => {
+    const limit = Math.max(1, Number(process.env.DC_SERVER_INFO_RATE_LIMIT || 120));
+    await svc.consumeRateLimit(`server_info:${clientIp(ctx)}`, limit, 60);
     successHandler({ ctx, data: await svc.getServerInfo() });
     await next();
   };
@@ -85,14 +87,18 @@ class AccountController {
   login = async (ctx: ParameterizedContext, next) => {
     const username = String(ctx.request.body?.username || '').trim().toLowerCase();
     const password = String(ctx.request.body?.password || '');
+    const lockKey = `${username}:${clientIp(ctx)}`;
+    await svc.assertLoginAllowed('user', lockKey);
     const rows: any[] = await sequelize.query('SELECT * FROM dc_user WHERE username = :username LIMIT 1', {
       replacements: { username }, type: QueryTypes.SELECT,
     });
     const user = rows[0];
     if (!user || !svc.verifyPassword(password, user.password_hash)) {
-      throw new CustomError('用户名或密码错误', 401, 401);
+      const remaining = await svc.recordLoginFailure('user', lockKey);
+      throw new CustomError(`用户名或密码错误，还可尝试 ${remaining} 次`, 401, 401);
     }
     if (Number(user.status) !== 1) throw new CustomError('账号已停用，请联系管理员', 403, 403);
+    await svc.resetLoginFailures('user', lockKey);
     await sequelize.query('UPDATE dc_user SET last_login_at = NOW() WHERE id = :id', { replacements: { id: user.id } });
     const token = await svc.createUserSession(user.id, clientIp(ctx), String(ctx.headers['user-agent'] || ''));
     successHandler({ ctx, data: await this.loginPayload(user, token) });
@@ -187,14 +193,18 @@ class AccountController {
   adminLogin = async (ctx: ParameterizedContext, next) => {
     const username = String(ctx.request.body?.username || '').trim().toLowerCase();
     const password = String(ctx.request.body?.password || '');
+    const lockKey = `${username}:${clientIp(ctx)}`;
+    await svc.assertLoginAllowed('admin', lockKey);
     const rows: any[] = await sequelize.query(
       'SELECT id, username, password_hash, must_change_password FROM desk_admin WHERE username = :username LIMIT 1',
       { replacements: { username }, type: QueryTypes.SELECT }
     );
     const admin = rows[0];
     if (!admin || !svc.verifyPassword(password, admin.password_hash)) {
-      throw new CustomError('管理员账号或密码错误', 401, 401);
+      const remaining = await svc.recordLoginFailure('admin', lockKey);
+      throw new CustomError(`管理员账号或密码错误，还可尝试 ${remaining} 次`, 401, 401);
     }
+    await svc.resetLoginFailures('admin', lockKey);
     const token = await svc.createAdminSession(admin.id);
     successHandler({
       ctx,
@@ -298,7 +308,7 @@ class AccountController {
 
   adminGetSettings = async (ctx: ParameterizedContext, next) => {
     await this.requireAdmin(ctx);
-    successHandler({ ctx, data: await svc.getServerInfo() });
+    successHandler({ ctx, data: await svc.getAdminSettings() });
     await next();
   };
 
@@ -315,7 +325,8 @@ class AccountController {
       if (!name || name.length > 32) throw new CustomError('服务器名称需为 1-32 个字符', 400, 400);
       await sequelize.query('UPDATE dc_server_meta SET name = :name WHERE id = 1', { replacements: { name } });
     }
-    successHandler({ ctx, data: await svc.getServerInfo() });
+    await svc.updateSecurityPolicy(body);
+    successHandler({ ctx, data: await svc.getAdminSettings() });
     await next();
   };
 

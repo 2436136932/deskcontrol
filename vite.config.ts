@@ -16,21 +16,7 @@ import pkg from './package.json';
 const isWeb = process.env['VITE_APP_RELEASE_PROJECT_ISWEB'] === 'true';
 // 本地联调时可单独运行前端开发服务器，由启动脚本另起已校验的主进程构建产物。
 const isRendererOnly = process.env['BILLD_RENDERER_ONLY'] === 'true';
-// 本地 H5 验收可把 /api 与 /socket.io 同源代理到云端，令牌只存在开发进程环境。
 const devProxyTarget = process.env.DEV_PROXY_TARGET || 'http://127.0.0.1:4300';
-const devProxyAuth = process.env.DEV_PROXY_TOKEN
-  ? {
-      configure(proxy: any) {
-        const inject = (proxyReq: any) =>
-          proxyReq.setHeader(
-            'X-DeskControl-Gate',
-            process.env.DEV_PROXY_TOKEN as string
-          );
-        proxy.on('proxyReq', inject);
-        proxy.on('proxyReqWs', inject);
-      },
-    }
-  : {};
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -165,7 +151,6 @@ export default defineConfig(({ mode }) => {
           ws: true,
           changeOrigin: true,
           secure: false,
-          ...devProxyAuth,
         },
         '/api': {
           target: devProxyTarget,
@@ -176,7 +161,6 @@ export default defineConfig(({ mode }) => {
            * 设置changeOrigin: true，就会修改发起请求的源，将原本的localhost:port修改为target，这样就可以通过后端服务器对源的校验
            */
           changeOrigin: true,
-          ...devProxyAuth,
           rewrite: process.env.DEV_PROXY_TARGET
             ? undefined
             : (path) => path.replace(/^\/api/, '/'),

@@ -21,7 +21,6 @@ export const NODE_ENV = process.env.NODE_ENV;
 export const COTURN_URL = clientEnv.VITE_PUBLIC_TURN_URL || '';
 export const COTURN_USERNAME = clientEnv.VITE_PUBLIC_TURN_USERNAME || '';
 export const COTURN_CREDENTIAL = clientEnv.VITE_PUBLIC_TURN_CREDENTIAL || '';
-export { NATIVE_GATE_TOKEN } from '@/native-gate';
 
 // ======本地调试=====
 

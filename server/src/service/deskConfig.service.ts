@@ -1,9 +1,10 @@
-import { deleteUseLessObjectKey, filterObj } from 'billd-utils';
 import { Op } from 'sequelize';
 
 import { DeskConfigEnum, IDeskConfig, IList } from '@/interface';
 import deskConfigModel from '@/model/deskConfig.model';
 import {
+  deleteUseLessObjectKey,
+  filterObj,
   handleKeyWord,
   handleOrder,
   handlePage,

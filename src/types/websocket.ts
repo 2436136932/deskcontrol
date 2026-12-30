@@ -337,6 +337,7 @@ export enum BilldDeskBehaviorEnum {
   keyboardType,
   keyboardPressKey,
   keyboardReleaseKey,
+  keyboardShortcut,
 }
 
 export type WsBilldDeskStartRemote = IReqWsFormat<{

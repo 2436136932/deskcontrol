@@ -1,4 +1,4 @@
-# DeskControl v1.1.7
+# DeskControl v1.2.0
 
 DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控端和主控端，Android 可以作为主控端，也可以在 Android 10+ 手机上手动开启“被控模式”。每个服务器实例拥有完全独立的用户、设备和服务器身份，不预置公共服务器。
 
@@ -6,9 +6,31 @@ DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控
 
 前往 [GitHub Releases](https://github.com/2436136932/deskcontrol/releases/latest) 获取：
 
-- `DeskControl-1.1.7-portable.exe`：Windows 便携版，可互控、可被控。
-- `DeskControl-1.1.7-android.apk`：Android 控制端，并包含 Android 被控模式。
-- `DeskControl-Server-1.1.7-linux-x64.tar.gz`：全新 Linux 云服务器一键部署包。
+- `DeskControl-1.2.0-portable.exe`：Windows 便携版，可互控、可被控。
+- `DeskControl-1.2.0-android.apk`：Android 控制端，并包含 Android 被控模式。
+- `DeskControl-Server-1.2.0-linux-x64.tar.gz`：全新 Linux 云服务器一键部署包。
+
+## v1.2.0 清理遗留模块、安全加固与软件内更新
+
+- 补齐上游 MIT 许可证及 README 开源归属声明，统一项目 license 为 MIT。
+- 服务端只保留账户、设备、版本检查与远控信令；删除直播、钱包、订单、七牛、SRS、第三方登录、角色权限以及 FFmpeg/定时任务等遗留模块；路由改为显式注册，仅加载 account 和 deskVersion。
+- 服务端只保留 JWT、MySQL、Redis 三项密钥，移除旧支付私钥等无关敏感配置并重新生成精简依赖锁文件。
+- TURN 改为 `use-auth-secret` + HMAC-SHA1 临时凭据，默认 1 小时有效；coturn 配置新增私网、回环、链路本地和多播地址 `denied-peer-ip`；`/dc/server/info` 增加 Redis 按 IP 频控，不再下发固定 TURN 用户名和密码。
+- 普通用户登录、管理员登录和临时设备密码校验增加 Redis 连续失败计数与锁定时长；管理员可在 Web 设置中配置连续输错次数（1-20）和锁定时长（1-1440 分钟）。
+- 客户端移除硬编码服务器 IP、证书 SHA-256 指纹、固定信任 CA 和 `X-DeskControl-Gate`/native-gate 入口令牌注入，服务器地址全部由用户保存的服务器配置提供。
+- PC 客户端支持软件内检查更新、下载更新并显示任务栏进度，退出后自动替换旧便携版并重启到新版本。
+- 新增最小单元测试与 GitHub Actions CI；补充 SECURITY、CHANGELOG、架构文档、界面截图与 `doc/` 构建文档。
+- 保留 v1.1.8 的虚拟鼠标、手机文字输入、快捷键和开机自启动修复。
+
+## v1.1.8 虚拟鼠标、手机输入与开机自启动修复
+
+- Android 虚拟鼠标改为可自由拖动的半透明浮层，采用绿色滚轮和 3×4 圆点触控板；鼠标按键区可展开/收起，展开时自动压缩高度。
+- 触控板支持滑动移动鼠标、单击左键、双击左键、长按右键；开启“拖拽”后按住滑动可按住左键拖动。
+- 修复手机键盘输入不到电脑：Windows 被控端改为通过剪贴板粘贴发送整段文本，兼容中文、英文、表情及手机输入法组合输入；组合输入停顿后也会兜底提交。
+- 修复 Ctrl+C、Ctrl+V、Ctrl+A、Ctrl+Z、Alt+Tab、Esc、Enter、退格等快捷键：发送独立的完整组合键事件，按下后立即释放，不再占用或卡住按键。
+- 修复 Windows 便携版开启“开机自启动”后复选框仍被清空、提示仍显示“已关闭开机自启动”的问题。
+- 开机自启动读取统一使用 `PORTABLE_EXECUTABLE_FILE` 对应的外层 EXE 路径，并同时检查 Windows 是否允许该启动项实际运行。
+- 保留 v1.1.7 的系统托盘修复、Web 管理员账号设置和移动端远控界面。
 
 ## v1.1.7 移动端远控界面与系统托盘修复
 
@@ -98,7 +120,7 @@ APK 包含两部分能力：
 3. 保持手机解锁并让前台服务运行。系统会持续显示“正在共享屏幕”通知。
 4. 可在应用内随时“停止共享”；应用进程结束或手机重启后需重新手动开启，不提供 Android 开机自启。
 
-Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输仍未包含于 v1.1.7。
+Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输仍未包含于 v1.2.0。
 
 Android 控制端在远程画面下方提供“发送文字/退格/回车”输入条，用于向 Android 或 Windows 被控端发送 Unicode 文本。
 
@@ -107,8 +129,8 @@ Android 控制端在远程画面下方提供“发送文字/退格/回车”输�
 推荐 Ubuntu/Debian 等常见 x86_64 Linux，脚本会在缺少 Docker 时安装 Docker 与 Compose 插件，并构建隔离的 MySQL、Redis、后端、Caddy 和 Coturn 容器。
 
 ```bash
-tar -xzf DeskControl-Server-1.1.7-linux-x64.tar.gz
-cd DeskControl-Server-v1.1.7/deploy/linux
+tar -xzf DeskControl-Server-1.2.0-linux-x64.tar.gz
+cd DeskControl-Server-v1.2.0/deploy/linux
 
 # 推荐：有公网域名时自动签发 HTTPS
 sudo bash install.sh --domain desk.example.com --email admin@example.com --name "我的 DeskControl"
@@ -139,3 +161,5 @@ sudo bash install.sh --ip 203.0.113.10 --name "测试服务器"
 ## 开源与致谢
 
 DeskControl 基于开源项目能力改造，所有内容全部开源。
+
+本项目基于 galaxy-s10/billd-desk（MIT）以及其他开源项目改造

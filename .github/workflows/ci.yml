@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install client dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck client
+        run: pnpm run typecheck
+      - name: Lint client
+        run: pnpm run lint:ci
+      - name: Install server dependencies
+        working-directory: server
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck server
+        working-directory: server
+        run: pnpm run typecheck
+      - name: Server unit tests
+        working-directory: server
+        run: pnpm test
+      - name: Build web admin
+        run: pnpm run build:admin
+      - name: Build Android web assets
+        run: pnpm run build:mobile
