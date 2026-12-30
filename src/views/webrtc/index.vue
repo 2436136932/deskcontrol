@@ -1,5 +1,8 @@
 <template>
-  <div class="webrtc-wrap">
+  <div
+    class="webrtc-wrap"
+    :class="{ 'is-mobile-ui': isMobileUi }"
+  >
     <div
       ref="dragEl"
       class="drag"
@@ -233,62 +236,307 @@
       @touchcancel="handleTouchCancel"
     ></div>
 
-    <div class="mobile-touch-toolbar">
+    <aside
+      v-if="isMobileUi"
+      class="mobile-sidebar"
+      @touchstart.stop
+    >
       <button
         type="button"
-        :class="{ active: touchDragMode }"
-        :disabled="isWatchMode"
-        @click.stop="toggleTouchDragMode"
+        class="mobile-side-btn"
+        :class="{ active: mobilePanel !== 'none' }"
+        @click.stop="handleMobileBack"
       >
-        {{ touchDragMode ? '拖拽中' : '拖拽' }}
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M15 5l-7 7 7 7" />
+        </svg>
+        <span>返回</span>
       </button>
       <button
         type="button"
-        :disabled="isWatchMode"
-        @click.stop="handleTouchRightClick"
+        class="mobile-side-btn"
+        :class="{ active: mobilePanel === 'operation' }"
+        @click.stop="toggleMobilePanel('operation')"
       >
-        右键
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="4" y="4" width="6" height="6" rx="1.4" />
+          <rect x="14" y="4" width="6" height="6" rx="1.4" />
+          <rect x="4" y="14" width="6" height="6" rx="1.4" />
+          <rect x="14" y="14" width="6" height="6" rx="1.4" />
+        </svg>
+        <span>操作</span>
       </button>
-      <span class="remote-text-entry">
+      <button
+        type="button"
+        class="mobile-side-btn"
+        :class="{ active: mobilePanel === 'keyboard' }"
+        @click.stop="toggleMobilePanel('keyboard')"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="6" width="18" height="12" rx="2.2" />
+          <path d="M6.5 10h.01M9.5 10h.01M12.5 10h.01M15.5 10h.01M18 10h.01M7 13.5h.01M10 13.5h.01M13 13.5h.01M16 13.5h.01M9 16h6" />
+        </svg>
+        <span>键盘</span>
+      </button>
+      <button
+        type="button"
+        class="mobile-side-btn"
+        :class="{ active: mobilePanel === 'mouse' }"
+        @click.stop="toggleMobilePanel('mouse')"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="7" y="3" width="10" height="18" rx="5" />
+          <path d="M12 3v6" />
+        </svg>
+        <span>鼠标</span>
+      </button>
+    </aside>
+
+    <aside
+      v-if="isMobileUi && mobilePanel === 'operation'"
+      class="mobile-operation-panel"
+      @touchstart.stop
+    >
+      <template v-if="!mobileSettingsOpen">
+        <div class="mobile-op-head">
+          <div class="mobile-op-device-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="13" rx="2" />
+              <path d="M8 21h8M12 17v4" />
+            </svg>
+          </div>
+          <div class="mobile-op-device-info">
+            <strong>{{ remoteDeviceName }}</strong>
+            <span class="mobile-latency">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 18v-3M10 18v-6M15 18V9M20 18V5" />
+              </svg>
+              网络延时：{{ mobileLatencyText }}
+            </span>
+          </div>
+        </div>
+        <div class="mobile-op-menu">
+          <button type="button" @click="mobileShowAllWindows">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="8" height="7" rx="1.4" />
+              <rect x="13" y="4" width="8" height="7" rx="1.4" />
+              <rect x="3" y="13" width="8" height="7" rx="1.4" />
+              <rect x="13" y="13" width="8" height="7" rx="1.4" />
+            </svg>
+            <span>所有窗口</span>
+          </button>
+          <button type="button" @click="mobileShowDesktop">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="13" rx="2" />
+              <path d="M8 21h8M12 17v4" />
+            </svg>
+            <span>显示桌面</span>
+          </button>
+          <button type="button" @click="cycleMobileQuality">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="2.4" />
+              <path d="M7 15l3-3 3 2 4-5" />
+            </svg>
+            <span>画质</span>
+            <em>{{ mobileQualityLabel }}</em>
+          </button>
+          <button type="button" @click="mobileSettingsOpen = true">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="3.2" />
+              <path d="M19 13.5v-3l-2-.7a6.7 6.7 0 0 0-.7-1.7l.9-1.9-2.1-2.1-1.9.9a6.7 6.7 0 0 0-1.7-.7L10.8 2h-3l-.7 2.3a6.7 6.7 0 0 0-1.7.7l-1.9-.9L1.4 6.2l.9 1.9A6.7 6.7 0 0 0 1.6 9.8L0 10.5v3l1.6.7a6.7 6.7 0 0 0 .7 1.7l-.9 1.9 2.1 2.1 1.9-.9a6.7 6.7 0 0 0 1.7.7l.7 2.3h3l.7-2.3a6.7 6.7 0 0 0 1.7-.7l1.9.9 2.1-2.1-.9-1.9a6.7 6.7 0 0 0 .7-1.7z" transform="translate(2.5 0) scale(0.8)" />
+            </svg>
+            <span>设置</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          class="mobile-end-session"
+          @click="handleClose"
+        >
+          结束远程控制
+        </button>
+      </template>
+      <template v-else>
+        <div class="mobile-op-head mobile-settings-head">
+          <button
+            type="button"
+            class="mobile-op-back"
+            @click="mobileSettingsOpen = false"
+          >
+            ‹
+          </button>
+          <strong>设置</strong>
+        </div>
+        <div class="mobile-settings-list">
+          <label>
+            <span>观看模式</span>
+            <input v-model="isWatchMode" type="checkbox" />
+          </label>
+          <label>
+            <span>显示鼠标指针</span>
+            <input v-model="showCursor" type="checkbox" />
+          </label>
+          <div><span>当前画质</span><b>{{ mobileQualityLabel }}</b></div>
+          <div><span>分辨率</span><b>{{ videoSettings?.width || '—' }} × {{ videoSettings?.height || '—' }}</b></div>
+          <div><span>帧率</span><b>{{ videoSettings?.frameRate ? videoSettings.frameRate.toFixed(1) + ' fps' : '—' }}</b></div>
+          <div><span>延迟</span><b>{{ rtcRtt || '—' }}</b></div>
+          <div><span>丢包</span><b>{{ rtcLoss || '—' }}</b></div>
+        </div>
+      </template>
+    </aside>
+
+    <section
+      v-if="isMobileUi && mobilePanel === 'keyboard'"
+      class="mobile-keyboard-panel"
+      @touchstart.stop
+    >
+      <div class="mobile-keyboard-tabs">
+        <button
+          v-for="tab in mobileKeyboardTabs"
+          :key="tab.key"
+          type="button"
+          :class="{ active: mobileKeyboardTab === tab.key }"
+          @click="selectMobileKeyboardTab(tab.key)"
+        >
+          {{ tab.label }}
+        </button>
+        <button
+          type="button"
+          class="mobile-keyboard-collapse"
+          aria-label="收起键盘"
+          @click="closeMobilePanel"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
+      </div>
+      <div
+        v-if="mobileKeyboardTab === 'phone'"
+        class="mobile-phone-keyboard"
+      >
         <input
-          v-model="remoteText"
+          ref="mobileImeRef"
+          class="mobile-ime-input"
           type="text"
-          maxlength="256"
-          placeholder="输入文字发送到被控端"
-          @keydown.stop
-          @keyup.stop
-          @keypress.stop
-          @keyup.enter="sendRemoteText"
+          inputmode="text"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          aria-label="手机输入法输入到被控端"
+          :value="mobileImeText"
+          @input="handleMobileImeInput"
+          @compositionstart="mobileImeComposing = true"
+          @compositionend="handleMobileImeCompositionEnd"
+          @keydown.enter.prevent="handleMobileImeEnter"
         />
+        <p>使用手机输入法直接输入到被控端</p>
+      </div>
+      <div
+        v-else-if="mobileKeyboardTab === 'shortcuts'"
+        class="mobile-shortcuts"
+      >
+        <button
+          v-for="item in mobileShortcutItems"
+          :key="item.label"
+          type="button"
+          :disabled="isWatchMode"
+          @click="item.action()"
+        >
+          {{ item.label }}
+        </button>
+      </div>
+      <div
+        v-else
+        class="mobile-computer-keyboard"
+      >
+        <div
+          v-for="(row, rowIndex) in mobileKeyboardRows"
+          :key="rowIndex"
+          class="mobile-key-row"
+        >
+          <button
+            v-for="key in row"
+            :key="key.label"
+            type="button"
+            :class="{ wide: key.wide }"
+            :disabled="isWatchMode"
+            @click="sendRemoteKeyName(key.value)"
+          >
+            {{ key.label }}
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <aside
+      v-if="isMobileUi && mobilePanel === 'mouse'"
+      class="mobile-mouse-panel"
+      @touchstart.stop
+    >
+      <div class="mobile-mouse-wheel">
+        <button
+          type="button"
+          aria-label="向上滚动"
+          @pointerdown.prevent="startMobileScroll('up')"
+          @pointerup="stopMobileScroll"
+          @pointerleave="stopMobileScroll"
+          @pointercancel="stopMobileScroll"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7 14l5-5 5 5z" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          aria-label="向下滚动"
+          @pointerdown.prevent="startMobileScroll('down')"
+          @pointerup="stopMobileScroll"
+          @pointerleave="stopMobileScroll"
+          @pointercancel="stopMobileScroll"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7 10l5 5 5-5z" />
+          </svg>
+        </button>
+      </div>
+      <div
+        class="mobile-mouse-pad"
+        @touchstart.prevent="handleMobileMousePadStart"
+        @touchmove.prevent="handleMobileMousePadMove"
+        @touchend.prevent="handleMobileMousePadEnd"
+        @touchcancel.prevent="handleMobileMousePadEnd"
+      >
+        <span
+          v-for="n in 12"
+          :key="n"
+          class="mobile-mouse-dot"
+        ></span>
+      </div>
+      <div class="mobile-mouse-buttons">
         <button
           type="button"
           :disabled="isWatchMode"
-          @click.stop="sendRemoteText"
-        >发送文字</button>
+          @click="mobileLeftClick"
+        >左键</button>
         <button
           type="button"
           :disabled="isWatchMode"
-          @click.stop="sendRemoteSpecialKey('Backspace')"
-        >退格</button>
+          @click="handleTouchRightClick"
+        >右键</button>
         <button
           type="button"
           :disabled="isWatchMode"
-          @click.stop="sendRemoteSpecialKey('Enter')"
-        >回车</button>
+          @click="mobileDoubleClick"
+        >双击</button>
         <button
-          v-if="remoteTargetIsAndroid"
           type="button"
+          :class="{ active: touchDragMode }"
           :disabled="isWatchMode"
-          @click.stop="sendRemoteSpecialKey('Back')"
-        >返回</button>
-        <button
-          v-if="remoteTargetIsAndroid"
-          type="button"
-          :disabled="isWatchMode"
-          @click.stop="sendRemoteSpecialKey('Home')"
-        >主页</button>
-      </span>
-    </div>
+          @click="toggleTouchDragMode"
+        >{{ touchDragMode ? '拖拽中' : '拖拽' }}</button>
+      </div>
+    </aside>
 
     <div
       v-if="loading"
@@ -367,9 +615,106 @@ const loading = ref(true);
 const isWatchMode = ref(false);
 const showCursor = ref(true);
 const touchDragMode = ref(false);
-const remoteText = ref('');
+const isAndroidShell = Boolean((window as any).DeskControlApp);
+const isMobileUi =
+  isAndroidShell ||
+  Boolean(window.matchMedia?.('(pointer: coarse)').matches) ||
+  window.innerWidth <= 768;
+type MobilePanel = 'none' | 'operation' | 'keyboard' | 'mouse';
+type MobileKeyboardTab = 'phone' | 'shortcuts' | 'computer';
+const mobilePanel = ref<MobilePanel>('none');
+const mobileKeyboardTab = ref<MobileKeyboardTab>('phone');
+const mobileSettingsOpen = ref(false);
+const mobileImeRef = ref<HTMLInputElement>();
+const mobileImeText = ref('');
+const mobileImeSentLength = ref(0);
+let mobileImeComposing = false;
+let mobileScrollTimer: ReturnType<typeof setInterval> | undefined;
+let mobilePadTouch: { x: number; y: number } | null = null;
+let mobilePadMoved = false;
+const mobileQualityIndex = ref(1);
+const mobileQualityOptions = [
+  { label: '流畅', bitrate: 1000, framerate: 20, resolution: 720 },
+  { label: '高清', bitrate: 2000, framerate: 30, resolution: 1080 },
+  { label: '超清', bitrate: 3000, framerate: 60, resolution: 1080 },
+];
+const mobileQualityLabel = computed(
+  () => mobileQualityOptions[mobileQualityIndex.value]?.label || '高清'
+);
+const mobileKeyboardTabs: { key: MobileKeyboardTab; label: string }[] = [
+  { key: 'phone', label: '手机键盘' },
+  { key: 'shortcuts', label: '快捷键' },
+  { key: 'computer', label: '电脑键盘' },
+];
+const mobileKeyboardRows: { label: string; value: string; wide?: boolean }[][] = [
+  [
+    { label: 'Esc', value: 'Escape' },
+    { label: '1', value: '1' },
+    { label: '2', value: '2' },
+    { label: '3', value: '3' },
+    { label: '4', value: '4' },
+    { label: '5', value: '5' },
+    { label: '6', value: '6' },
+    { label: '7', value: '7' },
+    { label: '8', value: '8' },
+    { label: '9', value: '9' },
+    { label: '0', value: '0' },
+    { label: '⌫', value: 'Backspace' },
+  ],
+  [
+    { label: 'Tab', value: 'Tab', wide: true },
+    { label: 'Q', value: 'Q' },
+    { label: 'W', value: 'W' },
+    { label: 'E', value: 'E' },
+    { label: 'R', value: 'R' },
+    { label: 'T', value: 'T' },
+    { label: 'Y', value: 'Y' },
+    { label: 'U', value: 'U' },
+    { label: 'I', value: 'I' },
+    { label: 'O', value: 'O' },
+    { label: 'P', value: 'P' },
+  ],
+  [
+    { label: 'Caps', value: 'CapsLock', wide: true },
+    { label: 'A', value: 'A' },
+    { label: 'S', value: 'S' },
+    { label: 'D', value: 'D' },
+    { label: 'F', value: 'F' },
+    { label: 'G', value: 'G' },
+    { label: 'H', value: 'H' },
+    { label: 'J', value: 'J' },
+    { label: 'K', value: 'K' },
+    { label: 'L', value: 'L' },
+    { label: 'Enter', value: 'Enter', wide: true },
+  ],
+  [
+    { label: 'Shift', value: 'ShiftLeft', wide: true },
+    { label: 'Z', value: 'Z' },
+    { label: 'X', value: 'X' },
+    { label: 'C', value: 'C' },
+    { label: 'V', value: 'V' },
+    { label: 'B', value: 'B' },
+    { label: 'N', value: 'N' },
+    { label: 'M', value: 'M' },
+    { label: ',', value: ',' },
+    { label: '.', value: '.' },
+    { label: '/', value: '/' },
+  ],
+  [
+    { label: 'Ctrl', value: 'ControlLeft', wide: true },
+    { label: 'Alt', value: 'AltLeft', wide: true },
+    { label: 'Space', value: 'Space', wide: true },
+    { label: '←', value: 'ArrowLeft' },
+    { label: '↑', value: 'ArrowUp' },
+    { label: '↓', value: 'ArrowDown' },
+    { label: '→', value: 'ArrowRight' },
+  ],
+];
 const remoteTargetIsAndroid = computed(
   () => route.query.targetPlatform === 'android'
+);
+const remoteDeviceName = computed(
+  () => String(route.query.remoteDeviceName || remoteDeskUserUuid.value || '远程电脑')
 );
 const receiverId = ref('');
 const loopBilldDeskUpdateUserTimer = ref();
@@ -413,6 +758,41 @@ const rtcRtt = computed(() => {
     arr.push(`${rtc.rtt}ms`);
   });
   return arr.join();
+});
+
+const mobileLatencyText = computed(() => {
+  const first = rtcRtt.value.split(',')[0];
+  if (!first || first.startsWith('-')) return '检测中';
+  return first;
+});
+
+const mobileShortcutItems = computed(() => {
+  if (remoteTargetIsAndroid.value) {
+    return [
+      { label: '返回', action: () => sendRemoteSpecialKey('Back') },
+      { label: '主页', action: () => sendRemoteSpecialKey('Home') },
+      { label: '回车', action: () => sendRemoteSpecialKey('Enter') },
+      { label: '退格', action: () => sendRemoteSpecialKey('Backspace') },
+    ];
+  }
+  return [
+    { label: 'Esc', action: () => sendRemoteSpecialKey('Escape') },
+    { label: 'Tab', action: () => sendRemoteSpecialKey('Tab') },
+    { label: 'Enter', action: () => sendRemoteSpecialKey('Enter') },
+    { label: '退格', action: () => sendRemoteSpecialKey('Backspace') },
+    { label: 'Delete', action: () => sendRemoteSpecialKey('Delete') },
+    { label: 'Win', action: () => sendRemoteShortcut(['LeftWin']) },
+    { label: 'Alt+Tab', action: () => sendRemoteShortcut(['AltLeft', 'Tab']) },
+    { label: 'Win+D', action: () => sendRemoteShortcut(['LeftWin', 'D']) },
+    { label: 'Ctrl+C', action: () => sendRemoteShortcut(['ControlLeft', 'C']) },
+    { label: 'Ctrl+V', action: () => sendRemoteShortcut(['ControlLeft', 'V']) },
+    { label: 'Ctrl+Z', action: () => sendRemoteShortcut(['ControlLeft', 'Z']) },
+    { label: 'Ctrl+A', action: () => sendRemoteShortcut(['ControlLeft', 'A']) },
+    { label: '↑', action: () => sendRemoteSpecialKey('ArrowUp') },
+    { label: '↓', action: () => sendRemoteSpecialKey('ArrowDown') },
+    { label: '←', action: () => sendRemoteSpecialKey('ArrowLeft') },
+    { label: '→', action: () => sendRemoteSpecialKey('ArrowRight') },
+  ];
 });
 
 const rtcLoss = computed(() => {
@@ -485,6 +865,8 @@ onUnmounted(() => {
   clearInterval(loopBilldDeskUpdateUserTimer.value);
   clearInterval(loopSignalRetryTimer);
   clearInterval(loopVideoReadyTimer);
+  stopMobileScroll();
+  mobileImeRef.value?.blur();
   videoWrapRef.value?.removeEventListener('wheel', handleMouseWheel);
   window.removeEventListener('resize', handleResize);
   window.removeEventListener('keydown', handleKeyDown);
@@ -920,6 +1302,16 @@ function handleClose() {
 
 function handleVideoElSize(videoEl, setWindowBounds = false) {
   if (!videoWrapRef.value) return;
+  if (isMobileUi) {
+    const rect = videoWrapRef.value.getBoundingClientRect();
+    const width = Math.max(1, rect.width);
+    const height = Math.max(1, rect.height);
+    videoEl.style.width = `${width}px`;
+    videoEl.style.height = `${height}px`;
+    videoEl.style.objectFit = 'contain';
+    videoEl.style.display = 'block';
+    return;
+  }
   let clientWidth = document.documentElement.clientWidth;
   let clientHeight = document.documentElement.clientHeight;
   if (ipcRenderer && initVideo.value) {
@@ -1026,9 +1418,8 @@ function handleCopy(str) {
   window.$message.success('复制成功');
 }
 
-function sendRemoteText() {
+function sendRemoteTextValue(text: string) {
   if (isWatchMode.value) return;
-  const text = remoteText.value;
   if (!text) return;
   networkStore.rtcMap
     .get(receiverId.value)
@@ -1046,10 +1437,9 @@ function sendRemoteText() {
         amount: 0,
       },
     });
-  remoteText.value = '';
 }
 
-function sendRemoteSpecialKey(key: string) {
+function sendRemoteKeyRaw(key: any) {
   if (isWatchMode.value) return;
   networkStore.rtcMap
     .get(receiverId.value)
@@ -1061,12 +1451,32 @@ function sendRemoteSpecialKey(key: string) {
         sender: mySocketId.value,
         receiver: receiverId.value,
         type: BilldDeskBehaviorEnum.keyboardPressKey,
-        key: [key],
+        key: Array.isArray(key) ? key : [key],
         x: 0,
         y: 0,
         amount: 0,
       },
     });
+}
+
+function sendRemoteSpecialKey(key: string) {
+  if (remoteTargetIsAndroid.value) {
+    sendRemoteKeyRaw(key);
+    return;
+  }
+  sendRemoteKeyRaw((NUT_KEY_MAP as Record<string, any>)[key] ?? key);
+}
+
+function sendRemoteShortcut(names: string[]) {
+  if (remoteTargetIsAndroid.value) return;
+  const keys = names.map(
+    (name) => (NUT_KEY_MAP as Record<string, any>)[name] ?? name
+  );
+  sendRemoteKeyRaw(keys);
+}
+
+function sendRemoteKeyName(name: string) {
+  sendRemoteSpecialKey(name);
 }
 
 function handleKeyDown(event: KeyboardEvent) {
@@ -1503,6 +1913,211 @@ function handleTouchRightClick() {
     touchLastPoint.y
   );
 }
+
+function closeMobilePanel() {
+  stopMobileScroll();
+  mobilePanel.value = 'none';
+  mobileSettingsOpen.value = false;
+  mobileImeComposing = false;
+  mobileImeRef.value?.blur();
+}
+
+function handleMobileBack() {
+  if (mobilePanel.value !== 'none') {
+    closeMobilePanel();
+    return;
+  }
+  handleClose();
+}
+
+function focusMobileIme() {
+  if (mobileKeyboardTab.value !== 'phone') return;
+  mobileImeRef.value?.focus();
+  nextTick(() => {
+    mobileImeRef.value?.focus();
+    setTimeout(() => {
+      if (
+        mobilePanel.value === 'keyboard' &&
+        mobileKeyboardTab.value === 'phone'
+      ) {
+        mobileImeRef.value?.focus();
+      }
+    }, 80);
+  });
+}
+
+function toggleMobilePanel(panel: Exclude<MobilePanel, 'none'>) {
+  if (mobilePanel.value === panel) {
+    closeMobilePanel();
+    return;
+  }
+  stopMobileScroll();
+  mobilePanel.value = panel;
+  mobileSettingsOpen.value = false;
+  if (panel === 'keyboard') {
+    focusMobileIme();
+  } else {
+    mobileImeRef.value?.blur();
+  }
+}
+
+function selectMobileKeyboardTab(tab: MobileKeyboardTab) {
+  mobileKeyboardTab.value = tab;
+  if (tab === 'phone') {
+    focusMobileIme();
+  } else {
+    mobileImeRef.value?.blur();
+  }
+}
+
+function syncMobileImeValue(value: string, input?: HTMLInputElement) {
+  const sentLength = mobileImeSentLength.value;
+  if (value.length > sentLength) {
+    sendRemoteTextValue(value.slice(sentLength));
+  } else if (value.length < sentLength) {
+    for (let i = value.length; i < sentLength; i += 1) {
+      sendRemoteSpecialKey('Backspace');
+    }
+  }
+  mobileImeSentLength.value = value.length;
+  if (value.length >= 48 && input) {
+    input.value = '';
+    mobileImeText.value = '';
+    mobileImeSentLength.value = 0;
+  }
+}
+
+function handleMobileImeInput(event: Event) {
+  const input = event.target as HTMLInputElement;
+  mobileImeText.value = input.value;
+  if (mobileImeComposing || (event as InputEvent).isComposing) return;
+  syncMobileImeValue(input.value, input);
+}
+
+function handleMobileImeCompositionEnd(event: CompositionEvent) {
+  mobileImeComposing = false;
+  const input = event.target as HTMLInputElement;
+  mobileImeText.value = input.value;
+  syncMobileImeValue(input.value, input);
+}
+
+function handleMobileImeEnter() {
+  if (mobileImeComposing) return;
+  sendRemoteSpecialKey('Enter');
+  if (mobileImeRef.value) mobileImeRef.value.value = '';
+  mobileImeText.value = '';
+  mobileImeSentLength.value = 0;
+}
+
+function mobileShowAllWindows() {
+  if (remoteTargetIsAndroid.value) {
+    sendRemoteSpecialKey('Back');
+    return;
+  }
+  sendRemoteShortcut(['LeftWin', 'Tab']);
+}
+
+function mobileShowDesktop() {
+  if (remoteTargetIsAndroid.value) {
+    sendRemoteSpecialKey('Home');
+    return;
+  }
+  sendRemoteShortcut(['LeftWin', 'D']);
+}
+
+function cycleMobileQuality() {
+  mobileQualityIndex.value =
+    (mobileQualityIndex.value + 1) % mobileQualityOptions.length;
+  const quality = mobileQualityOptions[mobileQualityIndex.value];
+  currentMaxBitrate.value = quality.bitrate;
+  currentMaxFramerate.value = quality.framerate;
+  currentResolutionRatio.value = quality.resolution;
+  window.$message?.success?.(`画质已切换为${quality.label}`);
+}
+
+function startMobileScroll(direction: 'up' | 'down') {
+  stopMobileScroll();
+  const type =
+    direction === 'up'
+      ? BilldDeskBehaviorEnum.scrollUp
+      : BilldDeskBehaviorEnum.scrollDown;
+  const tick = () => sendTouchBehavior(type, 0, 0, 6);
+  tick();
+  mobileScrollTimer = setInterval(tick, 140);
+}
+
+function stopMobileScroll() {
+  if (mobileScrollTimer) {
+    clearInterval(mobileScrollTimer);
+    mobileScrollTimer = undefined;
+  }
+}
+
+function mobileLeftClick() {
+  if (isWatchMode.value) return;
+  sendTouchBehavior(
+    BilldDeskBehaviorEnum.pressButtonLeft,
+    touchLastPoint.x,
+    touchLastPoint.y
+  );
+  sendTouchBehavior(
+    BilldDeskBehaviorEnum.releaseButtonLeft,
+    touchLastPoint.x,
+    touchLastPoint.y
+  );
+}
+
+function mobileDoubleClick() {
+  sendTouchBehavior(
+    BilldDeskBehaviorEnum.doubleClick,
+    touchLastPoint.x,
+    touchLastPoint.y
+  );
+}
+
+function handleMobileMousePadStart(event: TouchEvent) {
+  if (isWatchMode.value) return;
+  const touch = event.touches[0];
+  if (!touch) return;
+  mobilePadTouch = { x: touch.clientX, y: touch.clientY };
+  mobilePadMoved = false;
+}
+
+function handleMobileMousePadMove(event: TouchEvent) {
+  if (!mobilePadTouch || isWatchMode.value) return;
+  const touch = event.touches[0];
+  if (!touch) return;
+  const dx = touch.clientX - mobilePadTouch.x;
+  const dy = touch.clientY - mobilePadTouch.y;
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+  mobilePadMoved = true;
+  const rect = videoWrapRef.value?.getBoundingClientRect();
+  const scale = rect
+    ? 1000 / Math.max(1, Math.min(rect.width, rect.height))
+    : 1;
+  touchLastPoint.x = Math.max(
+    0,
+    Math.min(1000, touchLastPoint.x + dx * scale * 1.6)
+  );
+  touchLastPoint.y = Math.max(
+    0,
+    Math.min(1000, touchLastPoint.y + dy * scale * 1.6)
+  );
+  sendTouchBehavior(
+    BilldDeskBehaviorEnum.mouseMove,
+    touchLastPoint.x,
+    touchLastPoint.y
+  );
+  mobilePadTouch = { x: touch.clientX, y: touch.clientY };
+}
+
+function handleMobileMousePadEnd() {
+  if (!mobilePadTouch) return;
+  const moved = mobilePadMoved;
+  mobilePadTouch = null;
+  mobilePadMoved = false;
+  if (!moved) mobileLeftClick();
+}
 </script>
 
 <style lang="scss" scoped>
@@ -1796,6 +2411,589 @@ function handleTouchRightClick() {
   @media (max-width: 900px) {
     .mobile-touch-toolbar .remote-text-entry {
       display: flex;
+    }
+  }
+}
+
+/* Android 远控界面：左侧全屏桌面 + 右侧固定操作栏。 */
+.webrtc-wrap.is-mobile-ui {
+  --mobile-sidebar-width: clamp(82px, 12.5vw, 128px);
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: stretch;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  background: #05070c;
+  color: #fff;
+  font-family: Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+
+  .drag {
+    display: none !important;
+  }
+
+  .remote-video {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto !important;
+    height: 100% !important;
+    max-width: none;
+    max-height: none;
+    overflow: hidden;
+    background: #05070c;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+
+    video {
+      display: block;
+      max-width: none;
+      max-height: none;
+      background: #05070c;
+    }
+  }
+
+  .loading {
+    z-index: 1300;
+    padding: 10px 18px;
+    border-radius: 12px;
+    background: rgba(17, 24, 39, 0.82);
+    color: #fff;
+    font-size: 18px;
+    white-space: nowrap;
+  }
+
+  .mobile-touch-toolbar {
+    display: none !important;
+  }
+}
+
+.mobile-sidebar {
+  position: relative;
+  z-index: 1200;
+  display: flex;
+  flex: 0 0 var(--mobile-sidebar-width);
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-evenly;
+  box-sizing: border-box;
+  width: var(--mobile-sidebar-width);
+  height: 100%;
+  padding: max(8px, env(safe-area-inset-top)) 4px
+    max(8px, env(safe-area-inset-bottom));
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+  background: linear-gradient(180deg, #17191c 0%, #0e1012 100%);
+}
+
+.mobile-side-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 2px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #8d9198;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+
+  svg {
+    width: 27px;
+    height: 27px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  &.active {
+    color: #fff;
+
+    svg {
+      color: #35d39b;
+    }
+  }
+}
+
+.mobile-operation-panel {
+  position: fixed;
+  top: 0;
+  right: var(--mobile-sidebar-width);
+  bottom: 0;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(72vw, 390px);
+  padding: max(14px, env(safe-area-inset-top)) 16px
+    max(14px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  border-radius: 28px 0 0 28px;
+  background: linear-gradient(180deg, #1a1c1f 0%, #111315 100%);
+  box-shadow: -18px 0 40px rgba(0, 0, 0, 0.45);
+  color: #f5f5f5;
+}
+
+.mobile-op-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 4px clamp(10px, 3vh, 22px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.mobile-op-device-icon {
+  display: grid;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 12px;
+  background: rgba(53, 211, 155, 0.12);
+  color: #35d39b;
+
+  svg {
+    width: 28px;
+    height: 28px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}
+
+.mobile-op-device-info {
+  min-width: 0;
+
+  strong {
+    display: block;
+    overflow: hidden;
+    color: #f7f7f7;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.mobile-latency {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: #d0d3d7;
+  font-size: 14px;
+
+  svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: #35d39b;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+  }
+}
+
+.mobile-op-menu {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  margin-top: 14px;
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+    min-height: clamp(48px, 15vh, 64px);
+    padding: 0 8px;
+    border: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    outline: 0;
+    background: transparent;
+    color: #f0f1f2;
+    font-size: clamp(15px, 2.4vw, 18px);
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+
+    svg {
+      flex: 0 0 26px;
+      width: 26px;
+      height: 26px;
+      fill: none;
+      stroke: #e5e7eb;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    span {
+      flex: 1;
+    }
+
+    em {
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(53, 211, 155, 0.13);
+      color: #35d39b;
+      font-size: 13px;
+      font-style: normal;
+      font-weight: 600;
+    }
+  }
+}
+
+.mobile-end-session {
+  width: 100%;
+  min-height: clamp(46px, 13vh, 60px);
+  margin-top: auto;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  border-radius: 999px;
+  outline: 0;
+  background: rgba(127, 29, 29, 0.22);
+  color: #f87171;
+  font-size: clamp(15px, 2.2vw, 18px);
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-settings-head {
+  gap: 12px;
+
+  strong {
+    font-size: 20px;
+  }
+}
+
+.mobile-op-back {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  padding: 0 0 3px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mobile-settings-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  margin-top: 12px;
+
+  label,
+  > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 54px;
+    padding: 0 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    color: #d7d9dc;
+    font-size: 15px;
+  }
+
+  b {
+    color: #fff;
+    font-weight: 600;
+  }
+
+  input[type='checkbox'] {
+    width: 22px;
+    height: 22px;
+    accent-color: #35d39b;
+  }
+}
+
+.mobile-keyboard-panel {
+  position: fixed;
+  right: var(--mobile-sidebar-width);
+  bottom: 0;
+  left: 0;
+  z-index: 1150;
+  overflow: hidden;
+  border-radius: 24px 24px 0 0;
+  background: #17191c;
+  box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.45);
+  color: #fff;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.mobile-keyboard-tabs {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 4vw, 34px);
+  box-sizing: border-box;
+  height: 60px;
+  padding: 0 22px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: #17191c;
+
+  > button {
+    position: relative;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: #8b8f96;
+    font-size: clamp(15px, 2.2vw, 19px);
+    font-weight: 600;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+
+    &.active {
+      color: #fff;
+
+      &::after {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        height: 3px;
+        border-radius: 3px 3px 0 0;
+        background: #35d39b;
+        content: '';
+      }
+    }
+  }
+}
+
+.mobile-keyboard-tabs .mobile-keyboard-collapse {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  margin-left: auto;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.09);
+
+  svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: #fff;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}
+
+.mobile-phone-keyboard {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+
+  p {
+    display: none;
+  }
+}
+
+.mobile-ime-input {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  opacity: 0;
+  pointer-events: auto;
+}
+
+.mobile-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 42vh;
+  padding: 14px 18px max(16px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+
+  button {
+    min-height: 44px;
+    padding: 0 6px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    outline: 0;
+    background: #24272c;
+    color: #f3f4f6;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.4;
+    }
+  }
+}
+
+.mobile-computer-keyboard {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 44vh;
+  padding: 12px 14px max(16px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+
+.mobile-key-row {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+
+  button {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 42px;
+    padding: 0 4px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    outline: 0;
+    background: #24272c;
+    color: #f3f4f6;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &.wide {
+      flex: 1.6 1 0;
+    }
+
+    &:disabled {
+      opacity: 0.4;
+    }
+  }
+}
+
+.mobile-mouse-panel {
+  position: fixed;
+  top: 50%;
+  right: calc(var(--mobile-sidebar-width) + 24px);
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: clamp(140px, 19vw, 176px);
+  padding: 18px 16px 14px;
+  border-radius: 38px;
+  background: rgba(235, 240, 246, 0.9);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32);
+  color: #1f2937;
+  transform: translateY(-50%);
+  backdrop-filter: blur(14px);
+}
+
+.mobile-mouse-wheel {
+  display: flex;
+  flex-direction: column;
+  width: 58px;
+  height: clamp(96px, 36vh, 150px);
+  overflow: hidden;
+  border-radius: 29px;
+  background: linear-gradient(180deg, #12c98b 0%, #0ea371 100%);
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);
+
+  button {
+    display: grid;
+    flex: 1;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+
+    &:first-child {
+      border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+    }
+  }
+
+  svg {
+    width: 28px;
+    height: 28px;
+    fill: #fff;
+  }
+}
+
+.mobile-mouse-pad {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  justify-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px 8px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.38);
+  touch-action: none;
+}
+
+.mobile-mouse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #9ca3af;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.mobile-mouse-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  width: 100%;
+
+  button {
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    outline: 0;
+    background: rgba(255, 255, 255, 0.72);
+    color: #27303d;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+
+    &.active {
+      background: #11b981;
+      color: #fff;
+    }
+
+    &:disabled {
+      opacity: 0.4;
     }
   }
 }

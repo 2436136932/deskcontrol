@@ -307,7 +307,7 @@ import { usePiniaCacheStore } from '@/store/cache';
 import { ipcRenderer, ipcRendererInvoke } from '@/utils';
 
 const emit = defineEmits<{
-  (e: 'connect', value: { uuid: string; password: string; platform?: string }): void;
+  (e: 'connect', value: { uuid: string; password: string; platform?: string; name?: string }): void;
   (e: 'account-changed'): void;
   (e: 'server-activated'): void;
   (e: 'server-cleared'): void;
@@ -653,7 +653,7 @@ async function connectDevice(dev: any) {
       token: p.token,
       body: {},
     });
-    emit('connect', { ...credential, platform: dev.platform });
+    emit('connect', { ...credential, platform: dev.platform, name: dev.name });
   } catch (e) {
     if (!handleAuthError(e)) error.value = e instanceof Error ? e.message : '连接失败';
     await fetchDevices(true);

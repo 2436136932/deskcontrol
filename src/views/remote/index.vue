@@ -486,6 +486,7 @@ const isControlOther = ref(false);
 const loading = ref(false);
 const showPwdModalCpt = ref(false);
 const showLinkDeviceList = ref(false);
+const remoteDeviceName = ref('');
 const arrowDownRef = ref();
 const linkDeviceListRef = ref();
 const pwd = ref('');
@@ -1094,6 +1095,7 @@ async function handleConfirm(pwd: string, persistCredential = true) {
                 audioContentHint: currentAudioContentHint.value,
                 videoContentHint: currentVideoContentHint.value,
                 targetPlatform: cacheStore.remoteTargetPlatform,
+                remoteDeviceName: remoteDeviceName.value,
               },
               windowId: WINDOW_ID_ENUM.webrtc,
               minWidth: 300,
@@ -1120,6 +1122,7 @@ async function handleConfirm(pwd: string, persistCredential = true) {
                 audioContentHint: currentAudioContentHint.value,
                 videoContentHint: currentVideoContentHint.value,
                 targetPlatform: cacheStore.remoteTargetPlatform,
+                remoteDeviceName: remoteDeviceName.value,
               },
             });
           }, 300);
@@ -1156,11 +1159,17 @@ async function handleConfirm(pwd: string, persistCredential = true) {
   }
 }
 
-async function handleAccountConnect(payload: { uuid: string; password: string; platform?: string }) {
+async function handleAccountConnect(payload: {
+  uuid: string;
+  password: string;
+  platform?: string;
+  name?: string;
+}) {
   errorMessageReset();
   cacheStore.remoteDeskUserUuid = payload.uuid;
   cacheStore.remoteDeskUserPassword = payload.password;
   cacheStore.remoteTargetPlatform = payload.platform || '';
+  remoteDeviceName.value = payload.name || '';
   await handleConfirm(payload.password, false);
 }
 
@@ -1226,6 +1235,7 @@ async function startRemote() {
   try {
     loading.value = true;
     cacheStore.remoteTargetPlatform = '';
+    remoteDeviceName.value = '';
     const res = await fetchFindReceiverByUuid(cacheStore.remoteDeskUserUuid);
     if (res.code === 200) {
       if (res.data.receiver !== '') {

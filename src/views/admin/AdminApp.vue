@@ -176,6 +176,37 @@
           <div class="section-head">
             <div><h2>服务器设置</h2><p>这些设置只属于当前服务器实例，不与其他服务器同步。</p></div>
           </div>
+          <div class="setting-card admin-account-card">
+            <div class="admin-account-head">
+              <div>
+                <strong>管理员账号</strong>
+                <p>修改 Web 管理台登录用户名和密码。保存后当前会话保持登录，其他已登录管理会话会失效。</p>
+              </div>
+              <span class="pill green">当前账号：{{ session.username }}</span>
+            </div>
+            <div class="admin-account-grid">
+              <label>
+                <span>管理员用户名</span>
+                <input v-model.trim="adminForm.username" class="input" maxlength="32" autocomplete="username" />
+              </label>
+              <label>
+                <span>当前密码</span>
+                <input v-model="adminForm.currentPassword" class="input" type="password" autocomplete="current-password" placeholder="修改前需验证当前密码" />
+              </label>
+              <label>
+                <span>新密码</span>
+                <input v-model="adminForm.newPassword" class="input" type="password" autocomplete="new-password" maxlength="64" placeholder="不修改密码请留空" />
+              </label>
+              <label>
+                <span>确认新密码</span>
+                <input v-model="adminForm.confirm" class="input" type="password" autocomplete="new-password" maxlength="64" placeholder="再次输入新密码" @keyup.enter="saveAdminAccount" />
+              </label>
+            </div>
+            <div class="admin-account-actions">
+              <button class="btn primary" :disabled="busy" @click="saveAdminAccount">{{ busy ? '保存中…' : '保存账号与密码' }}</button>
+              <span class="muted small">用户名 3-32 位字母、数字、点、下划线或短横线；新密码 8-64 位</span>
+            </div>
+          </div>
           <div class="setting-card">
             <div class="setting-row">
               <div><strong>开放普通用户注册</strong><p>开启后任何能访问本服务器的人都可以用用户名和密码注册，无需审核。关闭后由管理员在用户管理中开户。</p></div>
@@ -219,6 +250,7 @@ const serverName = ref('');
 const serverNameEdit = ref('');
 const loginForm = reactive({ username: '', password: '' });
 const pwdForm = reactive({ current: '', next: '', confirm: '' });
+const adminForm = reactive({ username: '', currentPassword: '', newPassword: '', confirm: '' });
 const tab = ref<'devices' | 'users' | 'settings'>('devices');
 const users = ref<any[]>([]);
 const devices = ref<any[]>([]);
@@ -265,6 +297,7 @@ async function login() {
     token.value = data.token;
     setAdminToken(data.token);
     session.username = data.username;
+    adminForm.username = data.username;
     session.mustChangePassword = Boolean(data.mustChangePassword);
     loginForm.password = '';
     if (!session.mustChangePassword) await refreshAll();
@@ -288,6 +321,7 @@ async function changeInitialPassword() {
       body: { currentPassword: pwdForm.current, newPassword: pwdForm.next },
     });
     session.mustChangePassword = false;
+    adminForm.username = session.username;
     pwdForm.current = '';
     pwdForm.next = '';
     pwdForm.confirm = '';
@@ -309,6 +343,10 @@ async function logout() {
   setAdminToken('');
   session.username = '';
   session.mustChangePassword = false;
+  adminForm.username = '';
+  adminForm.currentPassword = '';
+  adminForm.newPassword = '';
+  adminForm.confirm = '';
   users.value = [];
   devices.value = [];
   loginForm.username = '';
@@ -438,6 +476,52 @@ function saveServerName() {
   return runAction(() => adminRequest('/settings', { method: 'PUT', body: { name: serverNameEdit.value } }), '服务器名称已保存');
 }
 
+async function saveAdminAccount() {
+  error.value = '';
+  const username = adminForm.username.trim().toLowerCase();
+  const newPassword = adminForm.newPassword;
+  if (!username) {
+    error.value = '请输入管理员用户名';
+    return;
+  }
+  if (!adminForm.currentPassword) {
+    error.value = '请输入当前密码';
+    return;
+  }
+  if (username === session.username && !newPassword) {
+    error.value = '请至少修改管理员账号或密码';
+    return;
+  }
+  if (newPassword && newPassword !== adminForm.confirm) {
+    error.value = '两次输入的新密码不一致';
+    return;
+  }
+  busy.value = true;
+  try {
+    const data = await adminRequest('/auth/password', {
+      method: 'PUT',
+      body: {
+        currentPassword: adminForm.currentPassword,
+        newUsername: username,
+        newPassword,
+      },
+    });
+    session.username = data.username || username;
+    session.mustChangePassword = false;
+    adminForm.username = session.username;
+    adminForm.currentPassword = '';
+    adminForm.newPassword = '';
+    adminForm.confirm = '';
+    if ((window as any).$message) {
+      (window as any).$message.success(data.passwordChanged ? '管理员账号与密码已更新' : '管理员账号已更新');
+    }
+  } catch (e) {
+    err(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
 function ruleLabel(rule: string, minutes: number) {
   if (rule === 'after_connect') return '每次成功连接后';
   if (rule === 'timed') return `每 ${minutes} 分钟`;
@@ -457,6 +541,7 @@ async function initialize() {
         try {
           const me = await adminRequest('/auth/session');
           session.username = me.username;
+          adminForm.username = me.username;
           session.mustChangePassword = Boolean(me.mustChangePassword);
           if (!session.mustChangePassword) await refreshAll();
         } catch (e: any) {
@@ -563,6 +648,14 @@ tr.disabled td { opacity:.62; }
 .device-meta { margin-top:5px; color:#777a6b; font-size:11px; line-height:1.5; }
 .device-actions { display:flex; gap:5px; margin-top:11px; flex-wrap:wrap; }
 .setting-card { border:1px solid rgba(255,255,255,.09); border-radius:12px; background:rgba(29,30,24,.78); padding:2px 18px; }
+.admin-account-card { margin-bottom:14px; padding:18px; }
+.admin-account-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+.admin-account-head strong { font-size:15px; color:#fff2bb; }
+.admin-account-head p { margin:5px 0 0; color:#8d907d; font-size:12px; line-height:1.6; max-width:680px; }
+.admin-account-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 16px; margin-top:16px; }
+.admin-account-grid label { display:flex; flex-direction:column; gap:6px; color:#a5a694; font-size:12px; }
+.admin-account-grid .input { width:100%; }
+.admin-account-actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:16px; }
 .setting-row { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:17px 0; border-bottom:1px solid rgba(255,255,255,.07); }
 .setting-row strong { font-size:14px; }
 .setting-row p { margin:4px 0 0; color:#8d907d; font-size:12px; line-height:1.6; max-width:600px; }
@@ -575,6 +668,6 @@ tr.disabled td { opacity:.62; }
 .setting-info span { width:90px; color:#777a69; }
 code { font-family:Consolas,monospace; color:#cfbf78; word-break:break-all; }
 .top-error { margin-top:14px; }
-@media(max-width:820px){ .admin-root{padding:15px;} .stats{grid-template-columns:repeat(2,1fr);} .device-grid{grid-template-columns:1fr;} .content{max-width:none;} }
+@media(max-width:820px){ .admin-root{padding:15px;} .stats{grid-template-columns:repeat(2,1fr);} .device-grid{grid-template-columns:1fr;} .content{max-width:none;} .admin-account-grid{grid-template-columns:1fr;} }
 @media(max-width:520px){ .center-card{padding:20px;margin-top:4vh;} .stats{gap:8px;} .stat{padding:12px;} .stat strong{font-size:23px;} .setting-row{align-items:flex-start;flex-direction:column;} .filters{flex-direction:column;} .filters .input{width:100%;} .topbar{align-items:flex-start;flex-direction:column;} }
 </style>

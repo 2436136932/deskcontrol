@@ -121,6 +121,7 @@ export const NUT_KEY_MAP = {
   F23: Key.F23,
   F24: Key.F24,
   Delete: Key.Delete,
+  Escape: Key.Escape,
   Enter: Key.Enter,
   Space: Key.Space,
   Backspace: Key.Backspace,

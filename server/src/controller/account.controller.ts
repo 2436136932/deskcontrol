@@ -225,17 +225,74 @@ class AccountController {
 
   adminChangePassword = async (ctx: ParameterizedContext, next) => {
     const admin: any = await this.requireAdmin(ctx, true);
-    const currentPassword = String(ctx.request.body?.currentPassword || '');
-    const newPassword = svc.validatePassword(ctx.request.body?.newPassword, '新密码');
+    const body = ctx.request.body || {};
+    const rawUsername = body.newUsername;
+    const rawPassword = body.newPassword;
+    const usernameRequested =
+      rawUsername !== undefined && rawUsername !== null && String(rawUsername).trim() !== '';
+    const passwordRequested =
+      rawPassword !== undefined && rawPassword !== null && String(rawPassword) !== '';
+    if (!usernameRequested && !passwordRequested) {
+      throw new CustomError('请至少修改管理员账号或密码', 400, 400);
+    }
+    const currentPassword = String(body.currentPassword || '');
     if (!svc.verifyPassword(currentPassword, admin.password_hash)) {
       throw new CustomError('当前密码错误', 400, 400);
     }
-    if (currentPassword === newPassword) throw new CustomError('新密码需与当前密码不同', 400, 400);
-    await sequelize.query(
-      'UPDATE desk_admin SET password_hash = :hash, must_change_password = 0 WHERE id = :id',
-      { replacements: { hash: svc.hashPassword(newPassword), id: admin.admin_id } }
-    );
-    successHandler({ ctx, data: { username: admin.username, mustChangePassword: false } });
+    const newUsername = usernameRequested
+      ? svc.validateUsername(rawUsername)
+      : String(admin.username);
+    const usernameChanged = newUsername !== String(admin.username);
+    let newPassword = '';
+    if (passwordRequested) {
+      newPassword = svc.validatePassword(rawPassword, '新密码');
+      if (currentPassword === newPassword) {
+        throw new CustomError('新密码需与当前密码不同', 400, 400);
+      }
+    }
+    const passwordChanged = Boolean(newPassword);
+    if (!usernameChanged && !passwordChanged) {
+      throw new CustomError('新账号和密码均未发生变化', 400, 400);
+    }
+    if (usernameChanged) {
+      const exists: any[] = await sequelize.query(
+        'SELECT id FROM desk_admin WHERE username = :username AND id <> :id LIMIT 1',
+        { replacements: { username: newUsername, id: admin.admin_id }, type: QueryTypes.SELECT }
+      );
+      if (exists.length) throw new CustomError('管理员用户名已被使用', 409, 409);
+    }
+    await sequelize.transaction(async (transaction) => {
+      if (usernameChanged) {
+        await sequelize.query(
+          'UPDATE desk_admin SET username = :username WHERE id = :id',
+          { replacements: { username: newUsername, id: admin.admin_id }, transaction }
+        );
+      }
+      if (passwordChanged) {
+        await sequelize.query(
+          'UPDATE desk_admin SET password_hash = :hash, must_change_password = 0 WHERE id = :id',
+          { replacements: { hash: svc.hashPassword(newPassword), id: admin.admin_id }, transaction }
+        );
+      }
+      if (admin.session_id) {
+        await sequelize.query(
+          'UPDATE dc_admin_session SET revoked = 1 WHERE admin_id = :adminId AND id <> :sessionId',
+          { replacements: { adminId: admin.admin_id, sessionId: admin.session_id }, transaction }
+        );
+      }
+    });
+    if (!admin.session_id) {
+      await svc.revokeAdminSessions(Number(admin.admin_id));
+    }
+    successHandler({
+      ctx,
+      data: {
+        username: newUsername,
+        mustChangePassword: false,
+        usernameChanged,
+        passwordChanged,
+      },
+    });
     await next();
   };
 

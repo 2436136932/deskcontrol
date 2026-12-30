@@ -335,6 +335,20 @@ export const accountService = {
     return token;
   },
 
+  async revokeAdminSessions(adminId: number, exceptSessionId?: number) {
+    if (exceptSessionId) {
+      await sequelize.query(
+        'UPDATE dc_admin_session SET revoked = 1 WHERE admin_id = :adminId AND id <> :exceptId',
+        { replacements: { adminId, exceptId: exceptSessionId } }
+      );
+    } else {
+      await sequelize.query(
+        'UPDATE dc_admin_session SET revoked = 1 WHERE admin_id = :adminId',
+        { replacements: { adminId } }
+      );
+    }
+  },
+
   async setAccountPresence(uuid: string) {
     if (!uuid) return;
     await redisClient.set(`${ACCOUNT_PRESENCE_PREFIX}${uuid}`, '1', { EX: 8 });
