@@ -3,6 +3,8 @@
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
+            <!-- 允许用户为自托管 IP 服务器手动安装根证书；不内置任何固定 CA。 -->
+            <certificates src="user" />
         </trust-anchors>
     </base-config>
 </network-security-config>
