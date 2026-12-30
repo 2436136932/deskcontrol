@@ -427,6 +427,9 @@ const initVideo = ref(true);
 const clickNum = ref(0);
 const loopGetSettingsTimer = ref();
 const loopReconnectTimer = ref();
+let loopSignalRetryTimer: ReturnType<typeof setInterval> | undefined;
+let loopVideoReadyTimer: ReturnType<typeof setInterval> | undefined;
+let signalRetryCount = 0;
 const videoSettings = ref<MediaTrackSettings>();
 
 onMounted(() => {
@@ -480,6 +483,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   clearInterval(loopBilldDeskUpdateUserTimer.value);
+  clearInterval(loopSignalRetryTimer);
+  clearInterval(loopVideoReadyTimer);
   videoWrapRef.value?.removeEventListener('wheel', handleMouseWheel);
   window.removeEventListener('resize', handleResize);
   window.removeEventListener('keydown', handleKeyDown);
@@ -580,7 +585,9 @@ function init() {
     roomId: roomId.value,
     isAnchor: false,
     isRemoteDesk: true,
+    isHostWindow: false,
   });
+  startVideoReadyWatch();
   loopGetSettings();
 }
 
@@ -689,6 +696,7 @@ function handleLoopBilldDeskUpdateUserTimer() {
         resolutionRatio: currentResolutionRatio.value,
         videoContentHint: currentVideoContentHint.value,
         audioContentHint: currentAudioContentHint.value,
+        isHostWindow: false,
         deskUserUuid: deskUserUuid.value,
         deskUserPassword: deskUserPassword.value,
         remoteDeskUserUuid: remoteDeskUserUuid.value,
@@ -696,6 +704,81 @@ function handleLoopBilldDeskUpdateUserTimer() {
       },
     });
   }, 1000 * 2);
+}
+
+function stopSignalRetry() {
+  if (loopSignalRetryTimer) {
+    clearInterval(loopSignalRetryTimer);
+    loopSignalRetryTimer = undefined;
+  }
+}
+
+function sendStartRemoteRequest() {
+  const ws = networkStore.wsMap.get(roomId.value);
+  console.warn('发送开始远控请求', {
+    roomId: roomId.value,
+    socketId: mySocketId.value,
+    attempt: signalRetryCount + 1,
+  });
+  ws?.send<WsBilldDeskStartRemote['data']>({
+    requestId: getRandomString(8),
+    msgType: WsMsgTypeEnum.billdDeskStartRemote,
+    data: {
+      roomId: roomId.value,
+      sender: mySocketId.value,
+      receiver: '',
+      maxBitrate: currentMaxBitrate.value,
+      maxFramerate: currentMaxFramerate.value,
+      resolutionRatio: currentResolutionRatio.value,
+      videoContentHint: currentVideoContentHint.value,
+      audioContentHint: currentAudioContentHint.value,
+      isHostWindow: false,
+      deskUserUuid: deskUserUuid.value,
+      deskUserPassword: deskUserPassword.value,
+      remoteDeskUserUuid: remoteDeskUserUuid.value,
+      remoteDeskUserPassword: remoteDeskUserPassword.value,
+    },
+  });
+}
+
+/**
+ * 被控端可能没收到 StartRemote / 正在屏幕采集。旧逻辑只发一次请求，被控端
+ * 任何一步失败，控制端都永久显示“连接中”。这里按 4 秒重试，直到收到 offer
+ * （rtcMap 中出现会话）或超时给出明确提示。
+ */
+function startSignalRetry() {
+  stopSignalRetry();
+  signalRetryCount = 0;
+  loopSignalRetryTimer = setInterval(() => {
+    if (networkStore.rtcMap.size > 0) {
+      stopSignalRetry();
+      return;
+    }
+    if (signalRetryCount >= 6) {
+      stopSignalRetry();
+      loading.value = false;
+      window.$message?.error?.(
+        '连接超时：被控端未返回画面，请确认 Windows 端已启动并在线'
+      );
+      return;
+    }
+    signalRetryCount += 1;
+    sendStartRemoteRequest();
+  }, 4000);
+}
+
+/** 部分 Android WebView 的 ICE 状态事件不完整，用真实视频帧尺寸兜底关闭 loading */
+function startVideoReadyWatch() {
+  clearInterval(loopVideoReadyTimer);
+  loopVideoReadyTimer = setInterval(() => {
+    for (const item of networkStore.rtcMap.values()) {
+      const videoEl = item?.videoEl;
+      if (videoEl && (videoEl.videoWidth > 0 || videoEl.readyState >= 2)) {
+        loading.value = false;
+        return;
+      }
+    }
+  }, 500);
 }
 
 function handleWsMsg() {
@@ -706,6 +789,7 @@ function handleWsMsg() {
     (data: WsBilldDeskStartRemoteResult['data']) => {
       console.log('收到billdDeskStartRemoteResult', data);
       if (data.code !== 0) {
+        stopSignalRetry();
         useTip({
           content: data.msg,
           hiddenCancel: true,
@@ -729,24 +813,8 @@ function handleWsMsg() {
       }
     }
   );
-  ws?.send<WsBilldDeskStartRemote['data']>({
-    requestId: getRandomString(8),
-    msgType: WsMsgTypeEnum.billdDeskStartRemote,
-    data: {
-      roomId: roomId.value,
-      sender: mySocketId.value,
-      receiver: '',
-      maxBitrate: currentMaxBitrate.value,
-      maxFramerate: currentMaxFramerate.value,
-      resolutionRatio: currentResolutionRatio.value,
-      videoContentHint: currentVideoContentHint.value,
-      audioContentHint: currentAudioContentHint.value,
-      deskUserUuid: deskUserUuid.value,
-      deskUserPassword: deskUserPassword.value,
-      remoteDeskUserUuid: remoteDeskUserUuid.value,
-      remoteDeskUserPassword: remoteDeskUserPassword.value,
-    },
-  });
+  sendStartRemoteRequest();
+  startSignalRetry();
 }
 
 function handleInitIpcRendererSend() {}
@@ -906,7 +974,12 @@ watch(
       if (videoWrapRef.value) {
         if (videoMap.value.has(item.receiver)) {
           const iceState = item.peerConnection?.iceConnectionState;
-          if (iceState === 'connected' || iceState === 'completed') {
+          if (
+            iceState === 'connected' ||
+            iceState === 'completed' ||
+            item.videoEl?.videoWidth > 0 ||
+            item.videoEl?.readyState >= 2
+          ) {
             loading.value = false;
           }
           return;
@@ -925,6 +998,7 @@ watch(
           }
           handleVideoElSize(item.videoEl, true);
           item.videoEl.play().catch(() => {});
+          if (item.videoEl.videoWidth > 0) loading.value = false;
         });
         videoList.value.push(item.videoEl);
         videoWrapRef.value.appendChild(item.videoEl);

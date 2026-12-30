@@ -409,6 +409,8 @@ function main() {
     webPreferences: {
       // devTools: true,
       // nodeIntegration: true, // 在网页中集成Node
+      // 主窗口负责维持被控端在线映射；最小化到后台时也不能节流心跳。
+      backgroundThrottling: false,
       preload: path.join(__dirname, 'preload.mjs'),
     },
     frame: false,

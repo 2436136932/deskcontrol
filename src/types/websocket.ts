@@ -352,6 +352,8 @@ export type WsBilldDeskStartRemote = IReqWsFormat<{
   deskUserPassword: string;
   remoteDeskUserUuid: string;
   remoteDeskUserPassword: string;
+  /** 被控端主窗口 true；控制端 webrtc 窗口 false */
+  isHostWindow?: boolean;
 }>;
 
 export type WsBilldDeskBehaviorType = IReqWsFormat<{
@@ -370,6 +372,8 @@ export type WsBilldDeskJoinType = IReqWsFormat<{
   deskUserUuid: string;
   deskUserPassword: string;
   live_room_id: string;
+  /** 被控端主窗口 true；控制端 webrtc 窗口 false */
+  isHostWindow?: boolean;
 }>;
 
 /** 用户加入直播间 */

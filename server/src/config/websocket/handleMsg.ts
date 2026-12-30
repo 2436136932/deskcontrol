@@ -172,6 +172,17 @@ export async function handleWsBilldDeskUpdateUser(args: {
 }) {
   try {
     const { socket, data } = args;
+    // 控制端窗口不得刷新/覆盖被控设备的在线 socket 映射。
+    // 旧版控制端没有 isHostWindow 字段时，用 roomId 区分：被控端主窗口的
+    // roomId 恒为自己的 deskUserUuid，控制端窗口的 roomId 是目标设备 uuid。
+    if (
+      data.data?.isHostWindow === false ||
+      (data.data?.isHostWindow === undefined &&
+        data.data?.roomId &&
+        `${data.data.roomId}` !== `${data.data.deskUserUuid}`)
+    ) {
+      return;
+    }
     if (data.data.deskUserUuid) {
       if (await accountService.isDeviceBlocked(data.data.deskUserUuid)) {
         return;
@@ -702,6 +713,22 @@ export async function handleWsBilldDeskJoin(args: {
   if (!joinedIdentity) return;
   socket.join(roomId);
   console.log(chalkWARN(`${socket.id}进入房间号:${roomId}`));
+  // 只有被控端自己的主窗口才能刷新设备在线映射。控制端 webrtc 窗口也会
+  // 进入目标房间，如果它也写 deskUserUuid，就会把 receiver 指到控制端 socket；
+  // 被控端主窗口因 socketId 不匹配而忽略结果，控制端便一直停在“连接中”。
+  const isHostWindow =
+    data.data.isHostWindow !== false &&
+    `${data.data.deskUserUuid}` === `${roomId}`;
+  if (!isHostWindow) {
+    socketEmit<WsBilldDeskJoinedType['data']>({
+      socket,
+      msgType: WsMsgTypeEnum.billdDeskJoined,
+      data: {
+        live_room_id: roomId,
+      },
+    });
+    return;
+  }
   await redisController.setExVal({
     prefix: REDIS_PREFIX.deskUserUuid,
     exp: 10,
@@ -737,7 +764,7 @@ export async function handleWsBilldDeskStartRemote(args: {
   socket: Socket;
   data: WsBilldDeskStartRemote;
 }) {
-  const { socket, data } = args;
+  const { io, socket, data } = args;
   if (!data.data.roomId) {
     console.log('handleWsBilldDeskStartRemote错误，roomId为空');
     return;
@@ -841,25 +868,20 @@ export async function handleWsBilldDeskStartRemote(args: {
     return;
   }
   await accountService.afterTempConnectionSuccess(data.data.remoteDeskUserUuid);
+  const okResult: WsBilldDeskStartRemoteResult['data'] = {
+    code: 0,
+    msg: 'ok',
+    // @ts-ignore
+    data: { ...filterObj(data.data, ['deskUserPassword']), receiver },
+  };
+  // 精确投递给在线记录指向的被控端 socket；不再向整个房间广播，
+  // 避免同房间的其他控制端或残留窗口误处理、重复处理。
+  if (receiver && receiver !== socket.id) {
+    io.to(receiver).emit(WsMsgTypeEnum.billdDeskStartRemoteResult, okResult);
+  }
   socketEmit<WsBilldDeskStartRemoteResult['data']>({
-    roomId: data.data.roomId,
     socket,
     msgType: WsMsgTypeEnum.billdDeskStartRemoteResult,
-    data: {
-      code: 0,
-      msg: 'ok',
-      // @ts-ignore
-      data: { ...filterObj(data.data, ['deskUserPassword']), receiver },
-    },
-  });
-  socketEmit<WsBilldDeskStartRemoteResult['data']>({
-    socket,
-    msgType: WsMsgTypeEnum.billdDeskStartRemoteResult,
-    data: {
-      code: 0,
-      msg: 'ok',
-      // @ts-ignore
-      data: { ...filterObj(data.data, ['deskUserPassword']), receiver },
-    },
+    data: okResult,
   });
 }

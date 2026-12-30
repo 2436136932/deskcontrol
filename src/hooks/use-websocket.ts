@@ -77,6 +77,8 @@ export const useWebsocket = () => {
   const roomLiving = ref(false);
   const isAnchor = ref(false);
   const isRemoteDesk = ref(false);
+  /** 被控端主窗口才允许刷新设备在线映射，控制端窗口置为 false */
+  const isHostWindow = ref(true);
   const remoteDeskUserUuid = ref('');
   const remoteDeskUserPassword = ref('');
   const deskUserUuid = ref('');
@@ -251,6 +253,7 @@ export const useWebsocket = () => {
         deskUserUuid: deskUserUuid.value,
         deskUserPassword: deskUserPassword.value,
         live_room_id: roomId.value,
+        isHostWindow: isHostWindow.value,
       },
     });
   }
@@ -813,12 +816,14 @@ export const useWebsocket = () => {
     isAnchor: boolean;
     roomId: string;
     isRemoteDesk?: boolean;
+    isHostWindow?: boolean;
     currentResolutionRatio?: number;
     currentMaxFramerate?: number;
     currentMaxBitrate?: number;
   }) {
     roomId.value = data.roomId;
     isAnchor.value = data.isAnchor;
+    isHostWindow.value = data.isHostWindow !== false;
     if (data.isRemoteDesk) {
       isRemoteDesk.value = data.isRemoteDesk;
     }

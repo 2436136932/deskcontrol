@@ -421,6 +421,48 @@ const rtc = ref<WebRTCClass>();
 const roomId = ref('');
 const receiverId = ref('');
 const anchorStream = ref<MediaStream>();
+const captureRetryTimer = ref<ReturnType<typeof setTimeout>>();
+let captureAttempts = 0;
+/** 防止重复的 StartRemote 请求并发创建多个 RTCPeerConnection/offer */
+const rtcCreating = new Set<string>();
+const handledRemoteRequests = new Map<string, number>();
+
+function hasLiveAnchorStream() {
+  const stream = anchorStream.value;
+  return Boolean(
+    stream && stream.getVideoTracks().some((track) => track.readyState === 'live')
+  );
+}
+
+function stopCaptureRetry() {
+  if (captureRetryTimer.value) {
+    clearTimeout(captureRetryTimer.value);
+    captureRetryTimer.value = undefined;
+  }
+}
+
+/** 被控端主动申请屏幕流；桌面源未返回或 getUserMedia 失败时自动重试 */
+function requestHostScreenCapture() {
+  if (hasLiveAnchorStream()) {
+    captureAttempts = 0;
+    stopCaptureRetry();
+    return;
+  }
+  if (!appStore.remoteDesk.size) return;
+  if (captureAttempts >= 8) {
+    console.error('被控端屏幕采集连续失败，停止重试');
+    return;
+  }
+  stopCaptureRetry();
+  captureAttempts += 1;
+  console.warn('请求被控端屏幕流，第', captureAttempts, '次');
+  handleScreen({ windowId: WINDOW_ID_ENUM.remote });
+  captureRetryTimer.value = setTimeout(() => {
+    if (!hasLiveAnchorStream() && appStore.remoteDesk.size) {
+      requestHostScreenCapture();
+    }
+  }, 3000);
+}
 watch(
   () => cacheStore.androidHostEnabled,
   (enabled) => {
@@ -459,6 +501,9 @@ const mySocketId = computed(() => {
 
 onUnmounted(() => {
   clearInterval(loopBilldDeskUpdateUserTimer.value);
+  stopCaptureRetry();
+  rtcCreating.clear();
+  handledRemoteRequests.clear();
   if (isAndroidShell) stopAndroidCanvasHost();
 });
 
@@ -548,6 +593,8 @@ watch(
   () => anchorStream.value,
   (newval) => {
     if (newval) {
+      captureAttempts = 0;
+      stopCaptureRetry();
       appStore.remoteDesk.forEach((item) => {
         if (!item.isClose) {
           handleRTC(item.sender);
@@ -561,10 +608,10 @@ watch(
   () => appStore.remoteDesk.size,
   (newval) => {
     if (newval) {
-      if (!anchorStream.value) {
-        handleScreen({ windowId: WINDOW_ID_ENUM.remote });
-      }
+      if (!hasLiveAnchorStream()) requestHostScreenCapture();
     } else {
+      captureAttempts = 0;
+      stopCaptureRetry();
       handleCloseAll();
     }
   },
@@ -612,6 +659,7 @@ function handleLoopBilldDeskUpdateUserTimer() {
         resolutionRatio: currentResolutionRatio.value,
         videoContentHint: currentVideoContentHint.value,
         audioContentHint: currentAudioContentHint.value,
+        isHostWindow: true,
         deskUserUuid: cacheStore.deskUserUuid,
         deskUserPassword: cacheStore.deskUserPassword,
         remoteDeskUserUuid: cacheStore.remoteDeskUserUuid,
@@ -636,6 +684,7 @@ async function handleInit() {
     roomId: roomId.value,
     isAnchor: false,
     isRemoteDesk: true,
+    isHostWindow: true,
   });
 }
 
@@ -691,12 +740,14 @@ function responseWorkAreaSize(_event, data: IIpcRendererData) {
 }
 
 function responseGetScreenStream(_event, data: IIpcRendererData) {
-  if (data.code !== 0) {
-    window.$message.error(data.msg || '');
+  const streamId = data?.data?.stream?.id;
+  if (data.code !== 0 || !streamId) {
+    console.error('获取被控端屏幕源失败', data?.msg || 'empty screen source');
+    // requestHostScreenCapture 已安排 3 秒后的重试
     return;
   }
-  chromeMediaSourceId.value = data.data.stream.id;
-  handleDesktopStream(data.data.stream.id);
+  chromeMediaSourceId.value = streamId;
+  handleDesktopStream(streamId);
 }
 
 function handleInitIpcRendererOn() {
@@ -809,7 +860,15 @@ function handleWsMsg() {
       } else {
         if (data.data) {
           receiverId.value = data.data.receiver;
-          if (data.data.receiver === mySocketId.value) {
+          // 在线 socket 记录可能因短时重连/残留窗口而滞后；只要请求目标就是
+          // 本机设备，本窗口（被控端主窗口）就应该响应，不能因 socketId 不一致静默丢弃。
+          const isForThisHost =
+            data.data.receiver === mySocketId.value ||
+            Boolean(
+              cacheStore.deskUserUuid &&
+                data.data.remoteDeskUserUuid === cacheStore.deskUserUuid
+            );
+          if (isForThisHost) {
             appStore.remoteDesk.set(data.data.sender, {
               sender: data.data.sender,
               isClose: false,
@@ -841,33 +900,62 @@ async function handleDesktopStream(chromeMediaSourceId) {
         },
       },
     });
+    if (!stream.getVideoTracks().length) {
+      stream.getTracks().forEach((track) => track.stop());
+      throw new Error('屏幕流没有视频轨');
+    }
+    stream.getVideoTracks().forEach((track) => {
+      track.addEventListener('ended', () => {
+        if (anchorStream.value === stream) {
+          anchorStream.value = undefined;
+          if (appStore.remoteDesk.size) requestHostScreenCapture();
+        }
+      });
+    });
     anchorStream.value = stream;
   } catch (error) {
-    console.log(error);
+    // 保留 requestHostScreenCapture 已安排的自动重试
+    console.error('被控端获取屏幕画面失败', error);
   }
 }
 
 async function handleRTC(receiver) {
-  if (!anchorStream.value) return;
+  if (!receiver) return;
+  if (!hasLiveAnchorStream()) {
+    requestHostScreenCapture();
+    return;
+  }
+  if (rtcCreating.has(receiver)) return;
+  const lastHandledAt = handledRemoteRequests.get(receiver) || 0;
+  if (Date.now() - lastHandledAt < 15000) {
+    // 控制端在未收到 offer 时会重发 StartRemote；已成功处理的短时间重复请求直接忽略
+    return;
+  }
+  rtcCreating.add(receiver);
   try {
+    const stream = anchorStream.value as MediaStream;
     await handlConstraints({
       frameRate: currentMaxFramerate.value,
       height: currentResolutionRatio.value,
-      stream: anchorStream.value,
+      stream,
     });
     setVideoTrackContentHints(
-      anchorStream.value,
+      stream,
       // @ts-ignore
       currentVideoContentHint.value
     );
     setAudioTrackContentHints(
-      anchorStream.value,
+      stream,
       // @ts-ignore
       currentAudioContentHint.value
     );
+    if (!hasLiveAnchorStream()) {
+      requestHostScreenCapture();
+      return;
+    }
     updateWebRtcRemoteDeskConfig({
       roomId: roomId.value,
-      anchorStream: anchorStream.value,
+      anchorStream: stream,
     });
     rtc.value = webRtcRemoteDesk.newWebRtc({
       // 因为这里是收到offer，而offer是房主发的，所以此时的data.data.sender是房主；data.data.receiver是接收者；
@@ -878,12 +966,16 @@ async function handleRTC(receiver) {
       deskUserUuid: cacheStore.deskUserUuid,
       remoteDeskUserUuid: cacheStore.remoteDeskUserUuid,
     });
-    webRtcRemoteDesk.sendOffer({
+    handledRemoteRequests.set(receiver, Date.now());
+    await webRtcRemoteDesk.sendOffer({
       sender: mySocketId.value,
       receiver,
     });
   } catch (error) {
-    console.log(error);
+    handledRemoteRequests.delete(receiver);
+    console.error('被控端创建 WebRTC 会话失败', error);
+  } finally {
+    rtcCreating.delete(receiver);
   }
 }
 
@@ -1148,12 +1240,18 @@ async function startRemote() {
 
 function handleCloseAll() {
   anchorStream.value = undefined;
+  stopCaptureRetry();
+  captureAttempts = 0;
+  rtcCreating.clear();
+  handledRemoteRequests.clear();
   appStore.remoteDesk.forEach((item) => {
     networkStore.removeRtc(item.sender);
   });
 }
 
 function handleDel(sender) {
+  handledRemoteRequests.delete(sender);
+  rtcCreating.delete(sender);
   networkStore.removeRtc(sender);
 }
 </script>
