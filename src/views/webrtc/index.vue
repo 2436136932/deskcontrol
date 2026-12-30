@@ -476,7 +476,6 @@
       :class="{
         'is-positioned': mobileMousePos.x >= 0,
         dragging: mobileMouseDragging,
-        'buttons-open': mobileMouseButtonsOpen,
       }"
       :style="mobileMousePanelStyle"
       @pointerdown="startMobileMouseDrag"
@@ -491,86 +490,66 @@
       >
         <span></span><span></span><span></span>
       </div>
-      <div class="mobile-mouse-wheel">
+      <div class="mobile-mouse-controls">
         <button
           type="button"
-          aria-label="向上滚动"
-          @pointerdown.prevent="startMobileScroll('up')"
-          @pointerup="stopMobileScroll"
-          @pointerleave="stopMobileScroll"
-          @pointercancel="stopMobileScroll"
+          class="mobile-mouse-key mobile-mouse-key-left"
+          aria-label="鼠标左键"
+          :disabled="isWatchMode"
+          @pointerdown.stop
+          @click.stop="mobileLeftClick"
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M7 14l5-5 5 5z" />
-          </svg>
+          左
         </button>
+        <div class="mobile-mouse-wheel">
+          <button
+            type="button"
+            aria-label="向上滚动"
+            @pointerdown.stop.prevent="startMobileScroll('up')"
+            @pointerup="stopMobileScroll"
+            @pointerleave="stopMobileScroll"
+            @pointercancel="stopMobileScroll"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 14l5-5 5 5z" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            aria-label="向下滚动"
+            @pointerdown.stop.prevent="startMobileScroll('down')"
+            @pointerup="stopMobileScroll"
+            @pointerleave="stopMobileScroll"
+            @pointercancel="stopMobileScroll"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 10l5 5 5-5z" />
+            </svg>
+          </button>
+        </div>
         <button
           type="button"
-          aria-label="向下滚动"
-          @pointerdown.prevent="startMobileScroll('down')"
-          @pointerup="stopMobileScroll"
-          @pointerleave="stopMobileScroll"
-          @pointercancel="stopMobileScroll"
+          class="mobile-mouse-key mobile-mouse-key-right"
+          aria-label="鼠标右键"
+          :disabled="isWatchMode"
+          @pointerdown.stop
+          @click.stop="handleTouchRightClick"
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M7 10l5 5 5-5z" />
-          </svg>
+          右
         </button>
       </div>
       <div
         class="mobile-mouse-pad"
+        aria-label="按住并拖动，移动远程鼠标光标"
         @touchstart.prevent="handleMobileMousePadStart"
         @touchmove.prevent="handleMobileMousePadMove"
         @touchend.prevent="handleMobileMousePadEnd"
         @touchcancel.prevent="handleMobileMousePadEnd"
       >
-        <span
-          v-for="n in 12"
-          :key="n"
-          class="mobile-mouse-dot"
-        ></span>
-      </div>
-      <button
-        type="button"
-        class="mobile-mouse-more"
-        :aria-expanded="mobileMouseButtonsOpen"
-        @click.stop="toggleMobileMouseButtons"
-      >
-        <span>鼠标按键</span>
-        <svg
-          viewBox="0 0 24 24"
-          :class="{ open: mobileMouseButtonsOpen }"
-          aria-hidden="true"
-        >
-          <path d="M6 9l6 6 6-6" />
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10 9h4V6h3l-5-5-5 5h3v3zm-1 1H6V7l-5 5 5 5v-3h3v-4zm14 2l-5-5v3h-3v4h3v3l5-5zm-9 3h-4v3H7l5 5 5-5h-3v-3z" />
         </svg>
-      </button>
-      <div
-        v-if="mobileMouseButtonsOpen"
-        class="mobile-mouse-buttons"
-        @pointerdown.stop
-      >
-        <button
-          type="button"
-          :disabled="isWatchMode"
-          @click="mobileLeftClick"
-        >左键</button>
-        <button
-          type="button"
-          :disabled="isWatchMode"
-          @click="handleTouchRightClick"
-        >右键</button>
-        <button
-          type="button"
-          :disabled="isWatchMode"
-          @click="mobileDoubleClick"
-        >双击</button>
-        <button
-          type="button"
-          :class="{ active: touchDragMode }"
-          :disabled="isWatchMode"
-          @click="toggleTouchDragMode"
-        >{{ touchDragMode ? '拖拽中' : '拖拽' }}</button>
+        <span>拖动光标</span>
       </div>
     </aside>
 
@@ -650,7 +629,6 @@ const titlebarHeight = ref(50);
 const loading = ref(true);
 const isWatchMode = ref(false);
 const showCursor = ref(true);
-const touchDragMode = ref(false);
 const isAndroidShell = Boolean((window as any).DeskControlApp);
 const isMobileUi =
   isAndroidShell ||
@@ -670,7 +648,6 @@ let mobileScrollTimer: ReturnType<typeof setInterval> | undefined;
 const mobileMousePanelRef = ref<HTMLElement>();
 const mobileMousePos = reactive({ x: -1, y: -1 });
 const mobileMouseDragging = ref(false);
-const mobileMouseButtonsOpen = ref(false);
 let mobileMouseDragState: {
   pointerId: number;
   startX: number;
@@ -684,7 +661,6 @@ let mobilePadStartedAt = 0;
 let mobilePadLongPressTimer: ReturnType<typeof setTimeout> | undefined;
 let mobilePadTapTimer: ReturnType<typeof setTimeout> | undefined;
 let mobilePadLongPressHandled = false;
-let mobilePadDragStarted = false;
 let mobilePadLastTapAt = 0;
 const mobileQualityIndex = ref(1);
 const mobileQualityOptions = [
@@ -1848,14 +1824,10 @@ function handleTouchStart(event: TouchEvent) {
   touchSession.startClientY = touch.clientY;
   touchSession.moved = false;
   touchSession.longPress = false;
-  touchSession.dragging = touchDragMode.value;
+  touchSession.dragging = false;
   touchLastPoint.x = point.x;
   touchLastPoint.y = point.y;
   sendTouchBehavior(BilldDeskBehaviorEnum.mouseMove, point.x, point.y);
-  if (touchDragMode.value) {
-    sendTouchBehavior(BilldDeskBehaviorEnum.pressButtonLeft, point.x, point.y);
-    return;
-  }
   touchLongPressTimer = setTimeout(() => {
     if (
       touchSession.mode === 'pointer' &&
@@ -1970,16 +1942,6 @@ function handleTouchCancel() {
   touchSession.longPress = false;
 }
 
-function toggleTouchDragMode() {
-  if (isWatchMode.value) return;
-  touchDragMode.value = !touchDragMode.value;
-  window.$message?.info(
-    touchDragMode.value
-      ? '拖拽模式：按住屏幕移动鼠标，松开结束'
-      : '触控模式：轻点左键，长按右键，双指滑动滚轮'
-  );
-}
-
 function handleTouchRightClick() {
   if (isWatchMode.value) return;
   sendTouchBehavior(
@@ -2028,11 +1990,6 @@ function positionMobileMousePanel() {
     mobileMousePos.y = Math.max(8, (window.innerHeight - rect.height) / 2);
   }
   clampMobileMousePosition();
-}
-
-function toggleMobileMouseButtons() {
-  mobileMouseButtonsOpen.value = !mobileMouseButtonsOpen.value;
-  nextTick(() => clampMobileMousePosition());
 }
 
 function startMobileMouseDrag(event: PointerEvent) {
@@ -2086,7 +2043,6 @@ function closeMobilePanel() {
   mobilePadTouch = null;
   mobilePadMoved = false;
   mobilePadLongPressHandled = false;
-  mobilePadDragStarted = false;
   mobileMouseDragState = null;
   mobileMouseDragging.value = false;
   mobilePanel.value = 'none';
@@ -2293,22 +2249,11 @@ function handleMobileMousePadStart(event: TouchEvent) {
   mobilePadTouch = { x: touch.clientX, y: touch.clientY };
   mobilePadMoved = false;
   mobilePadLongPressHandled = false;
-  mobilePadDragStarted = false;
   mobilePadStartedAt = Date.now();
-  if (touchDragMode.value) {
-    mobilePadDragStarted = true;
-    sendTouchBehavior(
-      BilldDeskBehaviorEnum.pressButtonLeft,
-      touchLastPoint.x,
-      touchLastPoint.y
-    );
-    return;
-  }
   mobilePadLongPressTimer = setTimeout(() => {
     if (
       !mobilePadTouch ||
       mobilePadMoved ||
-      touchDragMode.value ||
       Date.now() - mobilePadStartedAt < 480
     ) {
       return;
@@ -2364,19 +2309,9 @@ function handleMobileMousePadEnd() {
   mobilePadLongPressTimer = undefined;
   const moved = mobilePadMoved;
   const longPressed = mobilePadLongPressHandled;
-  const dragStarted = mobilePadDragStarted;
   mobilePadTouch = null;
   mobilePadMoved = false;
   mobilePadLongPressHandled = false;
-  mobilePadDragStarted = false;
-  if (dragStarted) {
-    sendTouchBehavior(
-      BilldDeskBehaviorEnum.releaseButtonLeft,
-      touchLastPoint.x,
-      touchLastPoint.y
-    );
-    return;
-  }
   if (longPressed || moved) return;
   const now = Date.now();
   if (now - mobilePadLastTapAt < 320) {
@@ -3170,31 +3105,30 @@ function handleMobileMousePadEnd() {
   }
 }
 
+
 .mobile-mouse-panel {
   position: fixed;
   top: 50%;
-  right: calc(var(--mobile-sidebar-width) + 24px);
+  right: calc(var(--mobile-sidebar-width) + 14px);
   z-index: 1100;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 7px;
   box-sizing: border-box;
-  width: clamp(152px, 20vw, 188px);
-  max-height: calc(100dvh - 16px);
-  padding: 12px 16px 16px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  border: 1px solid rgba(255, 255, 255, 0.42);
-  border-radius: 42px;
-  background: rgba(239, 244, 249, 0.68);
+  width: clamp(118px, 14vw, 132px);
+  padding: 6px 9px 9px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 28px;
+  background: rgba(239, 244, 249, 0.42);
   box-shadow:
-    0 18px 46px rgba(21, 36, 56, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    0 10px 26px rgba(21, 36, 56, 0.15),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36);
   color: #1f2937;
   transform: translateY(-50%);
-  backdrop-filter: blur(18px) saturate(1.1);
-  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  backdrop-filter: blur(12px) saturate(1.08);
+  -webkit-backdrop-filter: blur(12px) saturate(1.08);
   touch-action: none;
   transition:
     box-shadow 0.16s ease,
@@ -3208,39 +3142,10 @@ function handleMobileMousePadEnd() {
   }
 
   &.dragging {
-    background: rgba(245, 249, 253, 0.78);
+    background: rgba(245, 249, 253, 0.6);
     box-shadow:
-      0 24px 54px rgba(15, 29, 48, 0.3),
-      inset 0 1px 0 rgba(255, 255, 255, 0.62);
-  }
-
-  &.buttons-open {
-    gap: 8px;
-    padding: 10px 16px 12px;
-  }
-
-  &.buttons-open .mobile-mouse-wheel {
-    width: 56px;
-    height: clamp(82px, 25vh, 132px);
-  }
-
-  &.buttons-open .mobile-mouse-pad {
-    gap: 9px 16px;
-    padding: 12px 18px;
-  }
-
-  &.buttons-open .mobile-mouse-more {
-    height: 20px;
-  }
-
-  &.buttons-open .mobile-mouse-buttons button {
-    height: 34px;
-  }
-
-  scrollbar-width: none;
-
-  &::-webkit-scrollbar {
-    display: none;
+      0 14px 32px rgba(15, 29, 48, 0.2),
+      inset 0 1px 0 rgba(255, 255, 255, 0.48);
   }
 }
 
@@ -3248,31 +3153,77 @@ function handleMobileMousePadEnd() {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   width: 100%;
-  height: 10px;
-  margin-bottom: -3px;
+  height: 8px;
+  margin-bottom: -2px;
   cursor: grab;
 
   span {
-    width: 4px;
-    height: 4px;
+    width: 3px;
+    height: 3px;
     border-radius: 50%;
-    background: rgba(120, 137, 155, 0.55);
+    background: rgba(100, 116, 139, 0.5);
+  }
+}
+
+.mobile-mouse-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.mobile-mouse-key {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.52);
+  border-radius: 16px;
+  outline: 0;
+  background: rgba(255, 255, 255, 0.42);
+  color: rgba(31, 41, 55, 0.78);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.1s ease,
+    transform 0.1s ease;
+
+  &:active {
+    background: rgba(255, 255, 255, 0.76);
+    transform: scale(0.94);
+  }
+
+  &:disabled {
+    opacity: 0.35;
   }
 }
 
 .mobile-mouse-wheel {
   display: flex;
+  flex: none;
   flex-direction: column;
-  width: 60px;
-  height: clamp(104px, 33vh, 162px);
+  width: 42px;
+  height: clamp(84px, 24vh, 100px);
   overflow: hidden;
-  border-radius: 30px;
-  background: linear-gradient(180deg, #10ce8f 0%, #08b77e 100%);
+  border-radius: 21px;
+  background: linear-gradient(
+    180deg,
+    rgba(16, 206, 143, 0.88) 0%,
+    rgba(8, 183, 126, 0.9) 100%
+  );
   box-shadow:
-    0 8px 18px rgba(12, 181, 130, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    0 5px 12px rgba(12, 181, 130, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
 
   button {
     display: grid;
@@ -3283,113 +3234,56 @@ function handleMobileMousePadEnd() {
     outline: 0;
     background: transparent;
     cursor: pointer;
+    touch-action: none;
     -webkit-tap-highlight-color: transparent;
 
     &:active {
-      background: rgba(0, 0, 0, 0.06);
+      background: rgba(0, 0, 0, 0.07);
     }
 
     &:first-child {
-      border-bottom: 1px solid rgba(255, 255, 255, 0.24);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.22);
     }
   }
 
   svg {
-    width: 25px;
-    height: 25px;
-    fill: #fff;
+    width: 22px;
+    height: 22px;
+    fill: rgba(255, 255, 255, 0.96);
   }
 }
 
 .mobile-mouse-pad {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 13px 16px;
-  justify-items: center;
-  align-items: center;
-  box-sizing: border-box;
-  width: 100%;
-  padding: 17px 18px;
-  border-radius: 26px;
-  background: rgba(255, 255, 255, 0.34);
-  touch-action: none;
-}
-
-.mobile-mouse-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #8993a1;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-}
-
-.mobile-mouse-more {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
+  box-sizing: border-box;
   width: 100%;
-  height: 24px;
-  margin-top: -3px;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: rgba(31, 41, 55, 0.62);
-  font-size: 12px;
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.18);
+  color: rgba(71, 85, 105, 0.66);
+  font-size: 11px;
   font-weight: 600;
-  cursor: pointer;
+  letter-spacing: 0.02em;
+  user-select: none;
+  touch-action: none;
   -webkit-tap-highlight-color: transparent;
 
   svg {
-    width: 14px;
-    height: 14px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    transition: transform 0.16s ease;
-
-    &.open {
-      transform: rotate(180deg);
-    }
+    flex: none;
+    width: 13px;
+    height: 13px;
+    fill: currentColor;
+    opacity: 0.78;
   }
-}
 
-.mobile-mouse-buttons {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 7px;
-  width: 100%;
-  margin-top: -2px;
-
-  button {
-    height: 38px;
-    padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.58);
-    border-radius: 13px;
-    outline: 0;
-    background: rgba(255, 255, 255, 0.76);
-    color: #27303d;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-
-    &:active {
-      background: rgba(255, 255, 255, 0.96);
-    }
-
-    &.active {
-      background: #0dbf87;
-      color: #fff;
-      border-color: rgba(255, 255, 255, 0.4);
-    }
-
-    &:disabled {
-      opacity: 0.4;
-    }
+  &:active {
+    background: rgba(255, 255, 255, 0.32);
+    color: rgba(51, 65, 85, 0.88);
   }
 }
 </style>

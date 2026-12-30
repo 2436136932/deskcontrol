@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.1 - 2026-12-30
+
+### Compact virtual mouse
+
+- Placed dedicated left-click and right-click buttons directly beside the scroll wheel.
+- Kept the wheel's upper half for scrolling up and lower half for scrolling down.
+- Removed the bottom "鼠标按键" expandable menu and its extra buttons.
+- Replaced the dense 12-dot grid with a compact translucent "拖动光标" touch area; dragging moves the remote cursor, while tap still left-clicks, double-tap double-clicks, and long-press right-clicks.
+- Reduced the floating panel size and opacity and kept it draggable from the top grip.
+- Android versionCode 15 / versionName 1.2.1; server remains compatible with v1.2.0 deployments.
+
 ## v1.2.0 - 2026-12-30
 
 ### License

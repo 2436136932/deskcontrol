@@ -1,4 +1,4 @@
-# DeskControl v1.2.0
+# DeskControl v1.2.1
 
 DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控端和主控端，Android 可以作为主控端，也可以在 Android 10+ 手机上手动开启“被控模式”。每个服务器实例拥有完全独立的用户、设备和服务器身份，不预置公共服务器。
 
@@ -6,9 +6,17 @@ DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控
 
 前往 [GitHub Releases](https://github.com/2436136932/deskcontrol/releases/latest) 获取：
 
-- `DeskControl-1.2.0-portable.exe`：Windows 便携版，可互控、可被控。
-- `DeskControl-1.2.0-android.apk`：Android 控制端，并包含 Android 被控模式。
+- `DeskControl-1.2.1-portable.exe`：Windows 便携版，可互控、可被控。
+- `DeskControl-1.2.1-android.apk`：Android 控制端，并包含 Android 被控模式。
 - `DeskControl-Server-1.2.0-linux-x64.tar.gz`：全新 Linux 云服务器一键部署包。
+
+## v1.2.1 紧凑透明虚拟鼠标
+
+- 虚拟鼠标改为“左键 + 上下滚轮 + 右键”并排布局，左键在滚轮左侧、右键在右侧，滚轮上半上滑、下半下滑。
+- 删除底部“鼠标按键”展开菜单及多余按钮，整体面板缩小并提高透明度，仍可拖动顶部三点移动位置。
+- 原来的 12 点阵改为一个紧凑半透明的“拖动光标”触控区：按住拖动移动远程鼠标和光标，轻点仍触发左键，双击触发双击，长按触发右键。
+- 屏幕触控的轻点左键、长按右键、滑动移动光标和双指滚动行为保持不变。
+- 本版本为客户端 UI 更新，服务端继续兼容 v1.2.0。
 
 ## v1.2.0 清理遗留模块、安全加固与软件内更新
 
@@ -120,7 +128,7 @@ APK 包含两部分能力：
 3. 保持手机解锁并让前台服务运行。系统会持续显示“正在共享屏幕”通知。
 4. 可在应用内随时“停止共享”；应用进程结束或手机重启后需重新手动开启，不提供 Android 开机自启。
 
-Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输仍未包含于 v1.2.0。
+Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输仍未包含于 v1.2.1。
 
 Android 控制端在远程画面下方提供“发送文字/退格/回车”输入条，用于向 Android 或 Windows 被控端发送 Unicode 文本。
 
