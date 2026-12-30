@@ -1,10 +1,19 @@
 import '@/assets/css/main.scss';
 
 const appTarget = (import.meta as any).env?.VITE_APP_TARGET || '';
+const hasNativeShell =
+  typeof window !== 'undefined' &&
+  Boolean((window as any).electronAPI?.ipcRenderer || (window as any).DeskControlApp);
+const isHttpBrowser =
+  typeof location !== 'undefined' && ['http:', 'https:'].includes(location.protocol);
+const isWebAdmin =
+  appTarget === 'web-admin' ||
+  (!appTarget && !hasNativeShell && isHttpBrowser);
 
 async function bootstrap() {
-  if (appTarget === 'web-admin') {
-    // Web 管理端是独立入口，不加载手机或 Electron 主控界面。
+  if (isWebAdmin) {
+    // Web 浏览器统一进入管理员后台，只展示全部设备与账号管理；
+    // Electron 与 Android 原生壳仍加载客户端主控界面。
     await import('./admin-main');
     return;
   }

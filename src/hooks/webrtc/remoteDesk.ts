@@ -64,14 +64,14 @@ export const useWebRtcRemoteDesk = () => {
     }: {
       sender: string;
       receiver: string;
-    }) => {
+    }): Promise<boolean> => {
       console.log('remoteDesk的sendOffer', {
         sender,
         receiver,
       });
       try {
         const ws = networkStore.wsMap.get(roomId.value);
-        if (!ws) return;
+        if (!ws) return false;
         const rtc = networkStore.rtcMap.get(receiver);
         if (rtc) {
           anchorStream.value?.getTracks().forEach((track) => {
@@ -83,7 +83,7 @@ export const useWebRtcRemoteDesk = () => {
           const offerSdp = await rtc.createOffer();
           if (!offerSdp) {
             console.error('remoteDesk的offerSdp为空');
-            return;
+            return false;
           }
           await rtc.setLocalDescription(offerSdp!);
           networkStore.wsMap.get(roomId.value)?.send<WsOfferType['data']>({
@@ -98,12 +98,15 @@ export const useWebRtcRemoteDesk = () => {
               sdp: offerSdp,
             },
           });
+          return true;
         } else {
           console.error('rtc不存在');
+          return false;
         }
       } catch (error) {
         console.error('remoteDesk的sendOffer错误');
         console.log(error);
+        return false;
       }
     },
     /**

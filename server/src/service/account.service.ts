@@ -530,7 +530,7 @@ export const accountService = {
           throw new CustomError('设备数量已达上限，请删除旧设备或联系管理员调整', 409, 409);
         }
       }
-      const name = validateDeviceName(payload.name, platform === 'android' ? 'Android 设备' : 'Windows 电脑');
+      const name = validateDeviceName(payload.name, platform === 'android' ? 'Android 手机' : 'Windows 电脑');
       const version = String(payload.appVersion || '').trim().slice(0, 32);
       await sequelize.query(
         `UPDATE desk_user SET owner_id = :userId, device_name = :name, platform = :platform, app_version = :version

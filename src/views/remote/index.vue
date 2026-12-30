@@ -426,6 +426,8 @@ let captureAttempts = 0;
 /** 防止重复的 StartRemote 请求并发创建多个 RTCPeerConnection/offer */
 const rtcCreating = new Set<string>();
 const handledRemoteRequests = new Map<string, number>();
+// StartRemote 可能早于屏幕采集完成到达，先记住请求，等流就绪后立即补发 offer。
+const pendingRemoteRequests = new Set<string>();
 
 function hasLiveAnchorStream() {
   const stream = anchorStream.value;
@@ -504,6 +506,7 @@ onUnmounted(() => {
   stopCaptureRetry();
   rtcCreating.clear();
   handledRemoteRequests.clear();
+  pendingRemoteRequests.clear();
   if (isAndroidShell) stopAndroidCanvasHost();
 });
 
@@ -913,8 +916,17 @@ async function handleDesktopStream(chromeMediaSourceId) {
       });
     });
     anchorStream.value = stream;
+    // 不依赖控制端下一轮 4 秒重试；屏幕流一到就处理尚未完成的连接。
+    const receivers = new Set(pendingRemoteRequests);
+    appStore.remoteDesk.forEach((item) => {
+      if (!item.isClose) receivers.add(item.sender);
+    });
+    receivers.forEach((receiver) => void handleRTC(receiver));
   } catch (error) {
     // 保留 requestHostScreenCapture 已安排的自动重试
+    appStore.remoteDesk.forEach((item) => {
+      if (!item.isClose) pendingRemoteRequests.add(item.sender);
+    });
     console.error('被控端获取屏幕画面失败', error);
   }
 }
@@ -922,6 +934,7 @@ async function handleDesktopStream(chromeMediaSourceId) {
 async function handleRTC(receiver) {
   if (!receiver) return;
   if (!hasLiveAnchorStream()) {
+    pendingRemoteRequests.add(receiver);
     requestHostScreenCapture();
     return;
   }
@@ -950,6 +963,7 @@ async function handleRTC(receiver) {
       currentAudioContentHint.value
     );
     if (!hasLiveAnchorStream()) {
+      pendingRemoteRequests.add(receiver);
       requestHostScreenCapture();
       return;
     }
@@ -966,13 +980,20 @@ async function handleRTC(receiver) {
       deskUserUuid: cacheStore.deskUserUuid,
       remoteDeskUserUuid: cacheStore.remoteDeskUserUuid,
     });
-    handledRemoteRequests.set(receiver, Date.now());
-    await webRtcRemoteDesk.sendOffer({
+    const sent = await webRtcRemoteDesk.sendOffer({
       sender: mySocketId.value,
       receiver,
     });
+    if (sent) {
+      pendingRemoteRequests.delete(receiver);
+      handledRemoteRequests.set(receiver, Date.now());
+    } else {
+      pendingRemoteRequests.add(receiver);
+      networkStore.removeRtc(receiver);
+    }
   } catch (error) {
     handledRemoteRequests.delete(receiver);
+    pendingRemoteRequests.add(receiver);
     console.error('被控端创建 WebRTC 会话失败', error);
   } finally {
     rtcCreating.delete(receiver);
@@ -1244,6 +1265,7 @@ function handleCloseAll() {
   captureAttempts = 0;
   rtcCreating.clear();
   handledRemoteRequests.clear();
+  pendingRemoteRequests.clear();
   appStore.remoteDesk.forEach((item) => {
     networkStore.removeRtc(item.sender);
   });

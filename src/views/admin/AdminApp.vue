@@ -13,7 +13,7 @@
       class="center-card login-card"
     >
       <div class="brand">DeskControl <b>管理台</b></div>
-      <div class="muted">服务器管理端 · v1.1.5</div>
+      <div class="muted">服务器管理端 · v1.1.6</div>
       <template v-if="origin">
         <label>管理员账号</label>
         <input
@@ -150,9 +150,9 @@
                 <div class="device-kind">{{ dev.platform === 'android' ? 'A' : 'W' }}</div>
                 <div class="device-title">
                   <h3>{{ dev.name || dev.remark || '未命名设备' }}</h3>
-                  <div class="code">{{ dev.uuid }} · {{ dev.platform === 'android' ? 'Android' : 'Windows' }} <span v-if="dev.appVersion">· v{{ dev.appVersion }}</span></div>
+                  <div class="code">{{ dev.uuid }} · {{ dev.platform === 'android' ? 'Android 手机' : 'Windows 电脑' }} <span v-if="dev.appVersion">· v{{ dev.appVersion }}</span></div>
                 </div>
-                <span class="pill" :class="dev.enabled ? (dev.online ? 'green' : 'gray') : 'red'">{{ !dev.enabled ? '已停用' : dev.online ? '临时在线' : '离线' }}</span>
+                <span class="pill" :class="dev.enabled ? (dev.online ? 'green' : 'gray') : 'red'">{{ !dev.enabled ? '已停用' : dev.online ? '在线' : '离线' }}</span>
               </div>
               <div class="device-owner">
                 所属账号：<b>{{ dev.ownerUsername || '匿名（未登录）' }}</b>
@@ -198,7 +198,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 
 import {
   adminOrigin,
@@ -229,6 +229,8 @@ const resetUser = ref<any>(null);
 const resetPasswordValue = ref('');
 const deviceSearch = ref('');
 const deviceScope = ref<'all' | 'owned' | 'anonymous'>('all');
+let devicePollTimer: ReturnType<typeof setInterval> | undefined;
+let deviceRefreshing = false;
 
 const filteredDevices = computed(() => {
   const q = deviceSearch.value.toLowerCase();
@@ -329,6 +331,20 @@ async function refreshAll() {
     stats.totalDevices = devices.value.length;
   } catch (e) {
     err(e);
+  }
+}
+
+async function refreshDevices() {
+  if (!token.value || !session.username || session.mustChangePassword || deviceRefreshing) return;
+  deviceRefreshing = true;
+  try {
+    const devicesData = await adminRequest('/devices');
+    devices.value = devicesData.devices || [];
+    stats.totalDevices = devices.value.length;
+  } catch (e) {
+    if ((e as any)?.status === 401) err(e);
+  } finally {
+    deviceRefreshing = false;
   }
 }
 
@@ -458,7 +474,14 @@ async function initialize() {
   }
 }
 
-onMounted(initialize);
+onMounted(() => {
+  void initialize();
+  devicePollTimer = setInterval(() => void refreshDevices(), 5000);
+});
+
+onUnmounted(() => {
+  if (devicePollTimer) clearInterval(devicePollTimer);
+});
 </script>
 
 <style>

@@ -405,7 +405,7 @@ class AccountController {
       const socketId = await svc.getLegacyReceiver(row.uuid);
       const accountOnline = row.owner_id ? await svc.isAccountOnline(row.uuid) : false;
       devices.push({
-        ...svc.publicDevice(row, Boolean(socketId)),
+        ...svc.publicDevice(row, Boolean(socketId) || accountOnline),
         accountOnline,
         socketId,
         ownerUsername: row.owner_username || null,

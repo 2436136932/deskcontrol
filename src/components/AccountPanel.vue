@@ -228,7 +228,7 @@
 
         <div class="my-head">
           <strong>我的设备</strong>
-          <span class="dc-sub">在线电脑可直接连接，无需设备代码和临时密码</span>
+          <span class="dc-sub">Android / Windows 登录账号后会自动登记；在线设备可直接连接</span>
         </div>
         <div
           v-if="loadingDevices && !devices.length"
@@ -237,7 +237,7 @@
         <div
           v-else-if="!devices.length"
           class="dc-empty"
-        >当前账号还没有设备。Windows 端登录同一账号并保持程序运行后会自动出现在这里。</div>
+          >当前账号还没有设备。Android 或 Windows 端登录同一账号并保持程序运行后会自动出现在这里。</div>
         <div class="device-grid">
           <div
             v-for="dev in devices"
@@ -262,7 +262,7 @@
               <template v-else>
                 <div class="device-name">{{ dev.name }}</div>
                 <div class="device-meta">
-                  {{ dev.platform === 'android' ? 'Android' : 'Windows' }}
+                  {{ dev.platform === 'android' ? 'Android 手机' : 'Windows 电脑' }}
                   <span v-if="dev.appVersion"> · {{ dev.appVersion }}</span>
                   · <i :class="{ on: dev.online && dev.enabled }">{{ !dev.enabled ? '已停用' : dev.online ? '在线' : '离线' }}</i>
                 </div>
@@ -341,14 +341,18 @@ let lastBindKey = '';
 let localHostName = '';
 
 const isAndroid = Boolean((window as any).DeskControlApp);
-const canBeHost = computed(
-  () => Boolean(ipcRenderer) || (isAndroid && Boolean(cacheStore.androidHostEnabled))
-);
+// Web 是管理员后台，不登记为普通用户的设备。Android 手机与 Windows
+// 电脑登录账号后都会登记为当前账号的自有设备，即使暂未开启屏幕共享。
+const canRegisterDevice = computed(() => Boolean(ipcRenderer) || isAndroid);
+const clientPlatform = computed<'windows' | 'android'>(() => {
+  if (isAndroid) return 'android';
+  return 'windows';
+});
 const appVersion = computed(() => {
   try {
-    return String((window as any).__DC_APP_VERSION__ || APP_BUILD_INFO?.pkgVersion || '1.1.5');
+    return String((window as any).__DC_APP_VERSION__ || APP_BUILD_INFO?.pkgVersion || '1.1.6');
   } catch (error) {
-    return '1.1.5';
+    return '1.1.6';
   }
 });
 
@@ -563,7 +567,7 @@ async function fetchDevices(silent = false) {
 
 async function tryBindLocalDevice() {
   const p = profile.value;
-  if (!p?.token || !canBeHost.value) return;
+  if (!p?.token || !canRegisterDevice.value) return;
   const uuid = cacheStore.deskUserUuid;
   const password = cacheStore.deskUserPassword;
   const hostToken = cacheStore.deviceHostToken;
@@ -579,7 +583,7 @@ async function tryBindLocalDevice() {
         uuid,
         password,
         name: localHostName || undefined,
-        platform: isAndroid ? 'android' : 'windows',
+        platform: clientPlatform.value,
         appVersion: appVersion.value,
       },
     });
@@ -611,7 +615,7 @@ async function pingOnce() {
     await accountRequest(p.origin, `/dc/devices/${encodeURIComponent(uuid)}/presence`, {
       method: 'POST',
       token: p.token,
-      body: { appVersion: appVersion.value, platform: isAndroid ? 'android' : 'windows' },
+      body: { appVersion: appVersion.value, platform: clientPlatform.value },
     });
   } catch (e) {
     handleAuthError(e);
@@ -709,7 +713,13 @@ async function unlinkDevice(dev: any) {
 }
 
 watch(
-  () => [cacheStore.deskUserUuid, cacheStore.deskUserPassword, cacheStore.deviceHostToken, profile.value?.token],
+  () => [
+    cacheStore.deskUserUuid,
+    cacheStore.deskUserPassword,
+    cacheStore.deviceHostToken,
+    cacheStore.androidHostEnabled,
+    profile.value?.token,
+  ],
   () => {
     if (profile.value?.token && !profile.value.mustChangePassword) tryBindLocalDevice();
   }

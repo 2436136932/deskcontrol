@@ -1,6 +1,6 @@
 {
   "name": "deskcontrol",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "description": "DeskControl 自托管远程桌面客户端",
   "private": true,
   "repository": {
@@ -13,6 +13,8 @@
   "main": "electron-dist/index.cjs",
   "scripts": {
     "build:beta": "cross-env VITE_APP_RELEASE_PROJECT_ISWEB=true vite build",
+    "build:admin": "cross-env VITE_APP_TARGET=web-admin vite build --outDir dist-admin",
+    "build:mobile": "cross-env VITE_APP_TARGET=mobile vite build --outDir dist-mobile",
     "build:deb": "standard-version && vite build && electron-builder --linux deb",
     "build:ele": "standard-version && vite build && electron-builder --mac --win --linux",
     "build:linux": "standard-version && vite build && electron-builder --linux",

@@ -1,4 +1,4 @@
-# DeskControl v1.1.5
+# DeskControl v1.1.6
 
 DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控端和主控端，Android 可以作为主控端，也可以在 Android 10+ 手机上手动开启“被控模式”。每个服务器实例拥有完全独立的用户、设备和服务器身份，不预置公共服务器。
 
@@ -6,13 +6,16 @@ DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控
 
 前往 [GitHub Releases](https://github.com/2436136932/deskcontrol/releases/latest) 获取：
 
-- `DeskControl-1.1.5-portable.exe`：Windows 便携版，可互控、可被控。
-- `DeskControl-1.1.5-android.apk`：Android 控制端，并包含 Android 被控模式。
-- `DeskControl-Server-1.1.5-linux-x64.tar.gz`：全新 Linux 云服务器一键部署包。
+- `DeskControl-1.1.6-portable.exe`：Windows 便携版，可互控、可被控。
+- `DeskControl-1.1.6-android.apk`：Android 控制端，并包含 Android 被控模式。
+- `DeskControl-Server-1.1.6-linux-x64.tar.gz`：全新 Linux 云服务器一键部署包。
 
-## v1.1.5 远控连接稳定性
+## v1.1.6 设备归属与远控画面修复
 
-修复手机控制 Windows 时信令可能停在“正在连接”的问题：服务端区分被控端主窗口与控制端窗口，避免在线 socket 映射被覆盖；连接成功信令定向投递到被控端；控制端会有限重试连接请求，被控端会重试屏幕采集，并在应用退到后台时保持在线心跳。Windows 与 Android 客户端及服务端建议一并升级。
+- Web 浏览器统一进入管理员后台，可查看全部已归属设备与匿名临时设备，设备列表每 5 秒自动刷新。
+- Android 手机与 Windows 电脑登录账号后自动登记为当前账号的自有设备；Android 不再要求先开启被控共享，Web 不登记为普通用户设备。
+- 修复手机控制 Windows 时屏幕流晚于连接请求到达导致一直“正在连接”的问题：屏幕流就绪后立即重新协商，offer 发送失败时自动清理并重试。
+- 保留 v1.1.5 的信令定向投递、后台心跳、有限重连和 Android 视频帧就绪检测。建议服务端、Windows 客户端与 Android 客户端一并升级。
 
 ## 首次连接服务器
 
@@ -31,9 +34,9 @@ https://203.0.113.10:8443
 
 1. 管理员在 Web 管理台开放注册，或直接创建普通用户。
 2. 普通用户只使用用户名和密码，不需要邮箱、手机号或验证码。
-3. Windows 客户端登录后自动登记为当前账号的设备，并出现在同账号的 Android/Windows“我的设备”中。
+3. Android 手机与 Windows 电脑登录账号后自动登记为当前账号的设备，并出现在同账号的 Android/Windows“我的设备”中；Web 浏览器作为管理员后台，不登记为普通用户设备。
 4. 在线设备可以直接连接，不需要设备代码和临时密码。
-5. 每个普通账号默认最多 5 台被控设备，管理员可在用户管理中逐账号调整（1–100）。
+5. 每个普通账号默认最多 5 台设备，管理员可在用户管理中逐账号调整（1–100）。
 6. 退出登录不会删除设备；用户或管理员明确移除设备后才释放配额。
 
 ### 2. 非自己账号的临时协助
@@ -49,7 +52,7 @@ https://203.0.113.10:8443
 
 ## Web 管理台
 
-Web 管理台由每个服务器直接提供，地址为客户端填写的服务器根地址。全新实例的管理员为：
+Web 管理台由每个服务器直接提供，地址为客户端填写的服务器根地址。Web 浏览器统一进入管理员后台，可查看全部已归属设备与匿名临时设备；Android 与 Windows 客户端登录普通账号后只显示自己的设备。全新实例的管理员为：
 
 ```text
 用户名：admin
@@ -82,7 +85,7 @@ Android 客户端内置更新检查与下载：发现新版本后在应用内通
 
 APK 包含两部分能力：
 
-- **主控端**：手动保存服务器，登录账号后查看同账号在线 Windows/Android 设备并直接连接；也可不登录账号输入设备代码和临时密码。
+- **主控端**：手动保存服务器，登录账号后本机会自动登记为当前账号设备，并可查看同账号在线 Windows/Android 设备直接连接；也可不登录账号输入设备代码和临时密码。
 - **被控端**：在 Android 10+ 手机上手动打开“Android 被控模式”。
 
 开启 Android 被控端时：
@@ -92,7 +95,7 @@ APK 包含两部分能力：
 3. 保持手机解锁并让前台服务运行。系统会持续显示“正在共享屏幕”通知。
 4. 可在应用内随时“停止共享”；应用进程结束或手机重启后需重新手动开启，不提供 Android 开机自启。
 
-Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输仍未包含于 v1.1.5。
+Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输仍未包含于 v1.1.6。
 
 Android 控制端在远程画面下方提供“发送文字/退格/回车”输入条，用于向 Android 或 Windows 被控端发送 Unicode 文本。
 
@@ -101,8 +104,8 @@ Android 控制端在远程画面下方提供“发送文字/退格/回车”输�
 推荐 Ubuntu/Debian 等常见 x86_64 Linux，脚本会在缺少 Docker 时安装 Docker 与 Compose 插件，并构建隔离的 MySQL、Redis、后端、Caddy 和 Coturn 容器。
 
 ```bash
-tar -xzf DeskControl-Server-1.1.5-linux-x64.tar.gz
-cd DeskControl-Server-v1.1.5/deploy/linux
+tar -xzf DeskControl-Server-1.1.6-linux-x64.tar.gz
+cd DeskControl-Server-v1.1.6/deploy/linux
 
 # 推荐：有公网域名时自动签发 HTTPS
 sudo bash install.sh --domain desk.example.com --email admin@example.com --name "我的 DeskControl"
