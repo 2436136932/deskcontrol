@@ -20,7 +20,7 @@
 - Added Redis rate limiting for `/dc/server/info`.
 - Added Redis login failure counters and lockouts for user login, admin login and temporary device password verification; Web admins can configure thresholds and duration.
 - Removed hardcoded server IP, certificate fingerprint, custom root CA and native gate headers/tokens from clients.
-- Android keeps system trust and additionally accepts a CA explicitly installed by the device owner for private/self-hosted HTTPS endpoints; no CA is bundled in the APK.
+- Android keeps system trust and additionally accepts a CA explicitly installed by the device owner for private/self-hosted HTTPS endpoints; no CA is bundled in the APK (hotfix build versionCode 14).
 - PC client now downloads and installs updates inside the app, then replaces the old portable EXE and relaunches.
 
 ### Engineering
