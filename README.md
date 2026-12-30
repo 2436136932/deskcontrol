@@ -13,7 +13,7 @@ DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控
 ## v1.2.0 清理遗留模块、安全加固与软件内更新
 
 - 补齐上游 MIT 许可证及 README 开源归属声明，统一项目 license 为 MIT。
-- 服务端只保留账户、设备、版本检查与远控信令；删除直播、钱包、订单、七牛、SRS、第三方登录、角色权限以及 FFmpeg/定时任务等遗留模块；路由改为显式注册，仅加载 account 和 deskVersion。
+- 服务端只保留账户、设备、版本检查与远控信令；删除直播、钱包、订单、七牛、SRS、第三方登录、角色权限以及 FFmpeg/定时任务等遗留模块；路由改为显式注册，仅加载 account、deskUser 远控兼容路由和 deskVersion。
 - 服务端只保留 JWT、MySQL、Redis 三项密钥，移除旧支付私钥等无关敏感配置并重新生成精简依赖锁文件。
 - TURN 改为 `use-auth-secret` + HMAC-SHA1 临时凭据，默认 1 小时有效；coturn 配置新增私网、回环、链路本地和多播地址 `denied-peer-ip`；`/dc/server/info` 增加 Redis 按 IP 频控，不再下发固定 TURN 用户名和密码。
 - 普通用户登录、管理员登录和临时设备密码校验增加 Redis 连续失败计数与锁定时长；管理员可在 Web 设置中配置连续输错次数（1-20）和锁定时长（1-1440 分钟）。

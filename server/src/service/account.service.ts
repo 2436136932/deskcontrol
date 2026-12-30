@@ -122,6 +122,7 @@ export const accountService = {
   validateDeviceName,
   publicUser,
   randomToken,
+  randomDevicePassword,
   sha256,
 
   async addColumnIfMissing(table: string, column: string, definition: string) {

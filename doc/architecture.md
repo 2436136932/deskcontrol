@@ -35,7 +35,7 @@ flowchart LR
 ## 组件说明
 
 - **客户端**：Vue 3 渲染远控窗口；Electron 主进程负责屏幕采集、WebRTC、nut-js 键鼠注入、托盘、开机自启动和软件内更新。Android 使用 WebView 渲染同一套移动端 UI，原生层负责屏幕采集与无障碍手势输入。
-- **服务端**：显式注册 `account` 与 `deskVersion` 路由。账户 API 包含用户登录、设备归属、设备配额、临时密码、管理员登录与设置；版本 API 提供客户端版本检查。
+- **服务端**：显式注册 `account`、`deskUser` 兼容路由与 `deskVersion`。账户 API 包含用户登录、设备归属、设备配额、临时密码、管理员登录与设置；`deskUser` 仅保留临时密码校验、在线 socket 查询等远控兼容接口；版本 API 提供客户端版本检查。
 - **信令**：Socket.IO 只转发远控所需的 `billdDeskJoin`、`billdDeskUpdateUser`、`billdDeskStartRemote`、`billdDeskBehavior` 以及 native WebRTC offer/answer/candidate，不再携带直播业务。
 - **存储**：MySQL 保存账号、管理员、设备归属、会话摘要和版本配置；Redis 保存设备在线 socket 映射、登录失败计数、锁定标记与接口频控。
 - **TURN**：客户端从 `/dc/server/info` 获取短期用户名与 HMAC 凭据，中继服务不接收固定静态密码。

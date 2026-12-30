@@ -11,6 +11,7 @@
 
 - Removed live streaming, wallet, order, Qiniu, SRS, third-party login, role/permission, FFmpeg scheduling and related legacy server modules.
 - Replaced directory-scanning route loading with explicit `account` and `deskVersion` route registration.
+- Restored the minimal `/desk_user/*` compatibility routes required by v1.2.0 clients for one-time password verification, online receiver lookup and device-session signaling; no legacy live/payment modules were restored.
 - Removed the MySQL relation loader and legacy FFmpeg/Bilibili/task startup hooks.
 - Reduced server secrets to JWT, MySQL and Redis and regenerated the server dependency lockfile without legacy packages.
 

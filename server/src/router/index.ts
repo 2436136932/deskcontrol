@@ -4,6 +4,7 @@ import { PROJECT_ENV, PROJECT_NAME } from '@/constant';
 import { chalkINFO, chalkSUCCESS } from '@/utils/chalkTip';
 
 import accountRouter from './account.router';
+import deskUserRouter from './deskUser.router';
 import deskVersionRouter from './deskVersion.router';
 
 const router = new Router();
@@ -20,6 +21,7 @@ export function loadAllRoutes(app) {
   // 显式注册，禁止再通过扫描目录把遗留直播/支付等路由加载进来。
   const routes = [
     { name: 'account', router: accountRouter },
+    { name: 'deskUser', router: deskUserRouter },
     { name: 'deskVersion', router: deskVersionRouter },
   ];
   routes.forEach(({ name, router: item }) => {
