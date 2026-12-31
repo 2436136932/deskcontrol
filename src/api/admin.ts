@@ -29,7 +29,7 @@ export function setAdminToken(token: string) {
 
 export function adminRequest<T = any>(
   path: string,
-  options: { method?: string; body?: any; origin?: string; token?: string } = {}
+  options: { method?: string; body?: any; origin?: string; token?: string; timeoutMs?: number } = {}
 ) {
   const token = options.token === undefined ? getAdminToken() : options.token;
   const origin = options.origin || adminOrigin();
@@ -38,6 +38,6 @@ export function adminRequest<T = any>(
     method: options.method,
     body: options.body,
     token,
-    timeoutMs: 15000,
+    timeoutMs: options.timeoutMs || 15000,
   });
 }

@@ -6,6 +6,7 @@ import sequelize from '@/config/mysql';
 import { redisClient } from '@/config/redis';
 import { CustomError } from '@/model/customError.model';
 import accountService from '@/service/account.service';
+import systemService from '@/service/system.service';
 
 const svc = accountService;
 
@@ -309,6 +310,25 @@ class AccountController {
   adminGetSettings = async (ctx: ParameterizedContext, next) => {
     await this.requireAdmin(ctx);
     successHandler({ ctx, data: await svc.getAdminSettings() });
+    await next();
+  };
+
+  adminSystemOverview = async (ctx: ParameterizedContext, next) => {
+    await this.requireAdmin(ctx);
+    successHandler({ ctx, data: await systemService.getOverview() });
+    await next();
+  };
+
+  adminSystemLogs = async (ctx: ParameterizedContext, next) => {
+    await this.requireAdmin(ctx);
+    successHandler({ ctx, data: await systemService.readLogs(ctx.query?.source, ctx.query?.tail) });
+    await next();
+  };
+
+  adminSystemCleanup = async (ctx: ParameterizedContext, next) => {
+    await this.requireAdmin(ctx);
+    const body = ctx.request.body || {};
+    successHandler({ ctx, data: await systemService.cleanup(body.action, body) });
     await next();
   };
 

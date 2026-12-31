@@ -476,80 +476,70 @@
       :class="{
         'is-positioned': mobileMousePos.x >= 0,
         dragging: mobileMouseDragging,
+        'left-holding': virtualLeftHeld,
       }"
       :style="mobileMousePanelStyle"
-      @pointerdown="startMobileMouseDrag"
-      @pointermove="moveMobileMouseDrag"
-      @pointerup="endMobileMouseDrag"
-      @pointercancel="endMobileMouseDrag"
       @touchstart.stop
     >
+      <button
+        type="button"
+        class="mobile-mouse-click-zone mobile-mouse-click-left"
+        aria-label="鼠标左键，按住拖动等同正常左键拖动"
+        @pointerdown.stop.prevent="startVirtualLeftPress"
+        @pointermove.stop.prevent="moveVirtualLeftPress"
+        @pointerup.stop.prevent="endVirtualLeftPress"
+        @pointercancel.stop.prevent="cancelVirtualLeftPress"
+        @lostpointercapture="cancelVirtualLeftPress"
+      ></button>
+      <button
+        type="button"
+        class="mobile-mouse-click-zone mobile-mouse-click-right"
+        aria-label="鼠标右键"
+        @pointerdown.stop.prevent="handleTouchRightClick"
+      ></button>
       <div
-        class="mobile-mouse-grip"
-        aria-label="拖动虚拟鼠标"
+        class="mobile-mouse-wheel"
+        @pointerdown.stop
       >
-        <span></span><span></span><span></span>
-      </div>
-      <div class="mobile-mouse-controls">
         <button
           type="button"
-          class="mobile-mouse-key mobile-mouse-key-left"
-          aria-label="鼠标左键"
-          :disabled="isWatchMode"
-          @pointerdown.stop
-          @click.stop="mobileLeftClick"
+          aria-label="向上滚动，点按滚动一格，长按连续滚动"
+          @pointerdown.stop.prevent="startMobileScroll('up', $event)"
+          @pointerup.stop="finishMobileScroll"
+          @pointerleave="finishMobileScroll"
+          @pointercancel.stop="stopMobileScroll"
         >
-          左
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5.8 15.3 12 7.8l6.2 7.5z" />
+          </svg>
         </button>
-        <div class="mobile-mouse-wheel">
-          <button
-            type="button"
-            aria-label="向上滚动"
-            @pointerdown.stop.prevent="startMobileScroll('up')"
-            @pointerup="stopMobileScroll"
-            @pointerleave="stopMobileScroll"
-            @pointercancel="stopMobileScroll"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M7 14l5-5 5 5z" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            aria-label="向下滚动"
-            @pointerdown.stop.prevent="startMobileScroll('down')"
-            @pointerup="stopMobileScroll"
-            @pointerleave="stopMobileScroll"
-            @pointercancel="stopMobileScroll"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M7 10l5 5 5-5z" />
-            </svg>
-          </button>
-        </div>
         <button
           type="button"
-          class="mobile-mouse-key mobile-mouse-key-right"
-          aria-label="鼠标右键"
-          :disabled="isWatchMode"
-          @pointerdown.stop
-          @click.stop="handleTouchRightClick"
+          aria-label="向下滚动，点按滚动一格，长按连续滚动"
+          @pointerdown.stop.prevent="startMobileScroll('down', $event)"
+          @pointerup.stop="finishMobileScroll"
+          @pointerleave="finishMobileScroll"
+          @pointercancel.stop="stopMobileScroll"
         >
-          右
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5.8 8.7 12 16.2l6.2-7.5z" />
+          </svg>
         </button>
       </div>
       <div
-        class="mobile-mouse-pad"
-        aria-label="按住并拖动，移动远程鼠标光标"
-        @touchstart.prevent="handleMobileMousePadStart"
-        @touchmove.prevent="handleMobileMousePadMove"
-        @touchend.prevent="handleMobileMousePadEnd"
-        @touchcancel.prevent="handleMobileMousePadEnd"
+        class="mobile-mouse-dots"
+        aria-label="按住八个点拖动，同时移动虚拟鼠标和远程光标"
+        @pointerdown.stop.prevent="startVirtualMouseMove"
+        @pointermove.stop.prevent="moveVirtualMouseMove"
+        @pointerup.stop.prevent="endVirtualMouseMove"
+        @pointercancel.stop.prevent="endVirtualMouseMove"
+        @lostpointercapture="endVirtualMouseMove"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M10 9h4V6h3l-5-5-5 5h3v3zm-1 1H6V7l-5 5 5 5v-3h3v-4zm14 2l-5-5v3h-3v4h3v3l5-5zm-9 3h-4v3H7l5 5 5-5h-3v-3z" />
-        </svg>
-        <span>拖动光标</span>
+        <span
+          v-for="n in 8"
+          :key="n"
+          class="mobile-mouse-dot"
+        ></span>
       </div>
     </aside>
 
@@ -645,23 +635,28 @@ let mobileImeSentText = '';
 let mobileImeComposing = false;
 let mobileImeCommitTimer: ReturnType<typeof setTimeout> | undefined;
 let mobileScrollTimer: ReturnType<typeof setInterval> | undefined;
+let mobileScrollHoldTimer: ReturnType<typeof setTimeout> | undefined;
+let mobileScrollDirection: 'up' | 'down' | null = null;
+let mobileScrollLongPress = false;
 const mobileMousePanelRef = ref<HTMLElement>();
 const mobileMousePos = reactive({ x: -1, y: -1 });
 const mobileMouseDragging = ref(false);
-let mobileMouseDragState: {
+const virtualLeftHeld = ref(false);
+let virtualLeftPointer: {
   pointerId: number;
   startX: number;
   startY: number;
-  originX: number;
-  originY: number;
+  lastX: number;
+  lastY: number;
 } | null = null;
-let mobilePadTouch: { x: number; y: number } | null = null;
-let mobilePadMoved = false;
-let mobilePadStartedAt = 0;
-let mobilePadLongPressTimer: ReturnType<typeof setTimeout> | undefined;
-let mobilePadTapTimer: ReturnType<typeof setTimeout> | undefined;
-let mobilePadLongPressHandled = false;
-let mobilePadLastTapAt = 0;
+let virtualLeftHoldTimer: ReturnType<typeof setTimeout> | undefined;
+let virtualLeftTapTimer: ReturnType<typeof setTimeout> | undefined;
+let virtualLeftLastTapAt = 0;
+let virtualMouseMoveState: {
+  pointerId: number;
+  lastX: number;
+  lastY: number;
+} | null = null;
 const mobileQualityIndex = ref(1);
 const mobileQualityOptions = [
   { label: '流畅', bitrate: 1000, framerate: 20, resolution: 720 },
@@ -763,15 +758,25 @@ let clickTimer: any;
 let isLongClick = false;
 let touchLongPressTimer: ReturnType<typeof setTimeout> | undefined;
 const touchSession = {
-  mode: 'idle' as 'idle' | 'pointer' | 'scroll',
+  mode: 'idle' as 'idle' | 'pointer' | 'pan' | 'pinch' | 'suppress',
   startClientX: 0,
   startClientY: 0,
-  prevX: 0,
-  prevY: 0,
   moved: false,
   dragging: false,
   longPress: false,
+  suppressTap: false,
 };
+const REMOTE_ZOOM_MIN = 1;
+const REMOTE_ZOOM_MAX = 3;
+const remoteZoom = reactive({ scale: 1, tx: 0, ty: 0 });
+let pinchGesture: {
+  startDistance: number;
+  startScale: number;
+  contentX: number;
+  contentY: number;
+} | null = null;
+let panStartTx = 0;
+let panStartTy = 0;
 const touchLastPoint = { x: 500, y: 500 };
 const videoList = ref<HTMLVideoElement[]>([]);
 const videoWrapRef = ref<HTMLVideoElement>();
@@ -896,6 +901,9 @@ onUnmounted(() => {
   clearInterval(loopSignalRetryTimer);
   clearInterval(loopVideoReadyTimer);
   stopMobileScroll();
+  cancelVirtualLeftPress();
+  clearPendingVirtualLeftTap();
+  endVirtualMouseMove();
   mobileImeRef.value?.blur();
   videoWrapRef.value?.removeEventListener('wheel', handleMouseWheel);
   window.removeEventListener('resize', handleResize);
@@ -983,6 +991,7 @@ function handleResize() {
   videoList.value.forEach((item) => {
     handleVideoElSize(item, false);
   });
+  clampRemoteZoomState();
   nextTick(() => clampMobileMousePosition());
 }
 
@@ -1322,6 +1331,7 @@ function handleMouseWheel(event: WheelEvent) {
 }
 
 function handleClose() {
+  resetRemoteZoom();
   networkStore.removeAllWsAndRtc();
   if (!ipcRenderer) {
     router.push({ name: routerName.remote });
@@ -1341,6 +1351,7 @@ function handleVideoElSize(videoEl, setWindowBounds = false) {
     videoEl.style.height = `${height}px`;
     videoEl.style.objectFit = 'contain';
     videoEl.style.display = 'block';
+    applyRemoteZoomToVideo(videoEl);
     return;
   }
   let clientWidth = document.documentElement.clientWidth;
@@ -1777,56 +1788,211 @@ function sendTouchBehavior(
     });
 }
 
+function applyRemoteZoomToVideo(videoEl?: HTMLVideoElement) {
+  const videos = videoEl ? [videoEl] : videoList.value;
+  videos.forEach((video) => {
+    if (!video?.style) return;
+    if (remoteZoom.scale <= 1.0001) {
+      video.style.transform = '';
+      video.style.transformOrigin = '';
+      video.style.willChange = '';
+      return;
+    }
+    video.style.transformOrigin = '0 0';
+    video.style.transform = `translate3d(${remoteZoom.tx}px, ${remoteZoom.ty}px, 0) scale(${remoteZoom.scale})`;
+    video.style.willChange = 'transform';
+  });
+}
+
+function setRemoteZoom(scale: number, tx: number, ty: number) {
+  const rect = videoWrapRef.value?.getBoundingClientRect();
+  const width = Math.max(1, rect?.width || 1);
+  const height = Math.max(1, rect?.height || 1);
+  let nextScale = Number.isFinite(scale)
+    ? Math.min(REMOTE_ZOOM_MAX, Math.max(REMOTE_ZOOM_MIN, scale))
+    : 1;
+  let nextTx = tx;
+  let nextTy = ty;
+  if (nextScale <= 1.0001) {
+    nextScale = 1;
+    nextTx = 0;
+    nextTy = 0;
+  } else {
+    nextTx = Math.min(0, Math.max(width - width * nextScale, tx));
+    nextTy = Math.min(0, Math.max(height - height * nextScale, ty));
+  }
+  remoteZoom.scale = nextScale;
+  remoteZoom.tx = nextTx;
+  remoteZoom.ty = nextTy;
+  applyRemoteZoomToVideo();
+}
+
+function resetRemoteZoom() {
+  pinchGesture = null;
+  setRemoteZoom(1, 0, 0);
+}
+
+function clampRemoteZoomState() {
+  setRemoteZoom(remoteZoom.scale, remoteZoom.tx, remoteZoom.ty);
+}
+
 function getTouchPoint(touch: Touch) {
   const rect = videoWrapRef.value?.getBoundingClientRect();
   if (!rect?.width || !rect?.height) return { x: 500, y: 500 };
+  const zoom = remoteZoom.scale || 1;
+  const contentX = (touch.clientX - rect.left - remoteZoom.tx) / zoom;
+  const contentY = (touch.clientY - rect.top - remoteZoom.ty) / zoom;
   return {
-    x: Math.max(
-      0,
-      Math.min(1000, ((touch.clientX - rect.left) / rect.width) * 1000)
-    ),
-    y: Math.max(
-      0,
-      Math.min(1000, ((touch.clientY - rect.top) / rect.height) * 1000)
-    ),
+    x: Math.max(0, Math.min(1000, (contentX / rect.width) * 1000)),
+    y: Math.max(0, Math.min(1000, (contentY / rect.height) * 1000)),
   };
 }
 
-function handleTouchStart(event: TouchEvent) {
+/** 将手指在屏幕上的位移同比例映射为远端光标位移；放大后按缩放比例换算。 */
+function moveRemotePointerByPixels(dx: number, dy: number) {
   if (isWatchMode.value) return;
+  const rect = videoWrapRef.value?.getBoundingClientRect();
+  if (!rect?.width || !rect?.height) return;
+  const zoom = remoteZoom.scale || 1;
+  touchLastPoint.x = Math.max(
+    0,
+    Math.min(
+      1000,
+      touchLastPoint.x + (dx / Math.max(1, rect.width * zoom)) * 1000
+    )
+  );
+  touchLastPoint.y = Math.max(
+    0,
+    Math.min(
+      1000,
+      touchLastPoint.y + (dy / Math.max(1, rect.height * zoom)) * 1000
+    )
+  );
+  sendTouchBehavior(
+    BilldDeskBehaviorEnum.mouseMove,
+    touchLastPoint.x,
+    touchLastPoint.y
+  );
+}
+
+function resetTouchSession() {
+  clearTouchLongPress();
+  touchSession.mode = 'idle';
+  touchSession.moved = false;
+  touchSession.dragging = false;
+  touchSession.longPress = false;
+  touchSession.suppressTap = false;
+  pinchGesture = null;
+}
+
+function beginPinchGesture(event: TouchEvent) {
+  if (event.touches.length < 2) return;
+  const rect = videoWrapRef.value?.getBoundingClientRect();
+  if (!rect) return;
+  clearTouchLongPress();
+  if (touchSession.dragging) {
+    sendTouchBehavior(
+      BilldDeskBehaviorEnum.releaseButtonLeft,
+      touchLastPoint.x,
+      touchLastPoint.y
+    );
+  }
+  const first = event.touches[0];
+  const second = event.touches[1];
+  const midX = (first.clientX + second.clientX) / 2 - rect.left;
+  const midY = (first.clientY + second.clientY) / 2 - rect.top;
+  const startScale = remoteZoom.scale || 1;
+  pinchGesture = {
+    startDistance: Math.max(
+      1,
+      Math.hypot(
+        second.clientX - first.clientX,
+        second.clientY - first.clientY
+      )
+    ),
+    startScale,
+    contentX: (midX - remoteZoom.tx) / startScale,
+    contentY: (midY - remoteZoom.ty) / startScale,
+  };
+  touchSession.mode = 'pinch';
+  touchSession.moved = true;
+  touchSession.dragging = false;
+  touchSession.longPress = false;
+  touchSession.suppressTap = true;
+}
+
+function updatePinchGesture(event: TouchEvent) {
+  if (!pinchGesture || event.touches.length < 2) return;
+  const rect = videoWrapRef.value?.getBoundingClientRect();
+  if (!rect) return;
+  const first = event.touches[0];
+  const second = event.touches[1];
+  const distance = Math.max(
+    1,
+    Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY)
+  );
+  const midX = (first.clientX + second.clientX) / 2 - rect.left;
+  const midY = (first.clientY + second.clientY) / 2 - rect.top;
+  const nextScale = Math.min(
+    REMOTE_ZOOM_MAX,
+    Math.max(
+      REMOTE_ZOOM_MIN,
+      (pinchGesture.startScale * distance) / pinchGesture.startDistance
+    )
+  );
+  const nextTx = midX - nextScale * pinchGesture.contentX;
+  const nextTy = midY - nextScale * pinchGesture.contentY;
+  setRemoteZoom(nextScale, nextTx, nextTy);
+}
+
+function handleTouchStart(event: TouchEvent) {
   if (event.touches.length >= 2) {
     event.preventDefault();
-    clearTouchLongPress();
-    if (touchSession.dragging) {
-      sendTouchBehavior(
-        BilldDeskBehaviorEnum.releaseButtonLeft,
-        touchLastPoint.x,
-        touchLastPoint.y
-      );
-    }
-    const first = event.touches[0];
-    const second = event.touches[1];
-    touchSession.mode = 'scroll';
-    touchSession.prevX = (first.clientX + second.clientX) / 2;
-    touchSession.prevY = (first.clientY + second.clientY) / 2;
-    touchSession.moved = true;
-    touchSession.dragging = false;
-    touchSession.longPress = false;
+    if (touchSession.mode !== 'pinch') beginPinchGesture(event);
     return;
   }
   if (event.touches.length !== 1) return;
+  if (touchSession.mode === 'pinch' || touchSession.mode === 'suppress') return;
+  if (isWatchMode.value && remoteZoom.scale <= 1.001) return;
   event.preventDefault();
   clearTouchLongPress();
   const touch = event.touches[0];
   const point = getTouchPoint(touch);
-  touchSession.mode = 'pointer';
   touchSession.startClientX = touch.clientX;
   touchSession.startClientY = touch.clientY;
   touchSession.moved = false;
   touchSession.longPress = false;
   touchSession.dragging = false;
+  touchSession.suppressTap = false;
   touchLastPoint.x = point.x;
   touchLastPoint.y = point.y;
+
+  if (remoteZoom.scale > 1.001) {
+    // 放大后单指负责平移画面；未移动时轻点左键、长按右键。
+    touchSession.mode = 'pan';
+    panStartTx = remoteZoom.tx;
+    panStartTy = remoteZoom.ty;
+    if (!isWatchMode.value) {
+      touchLongPressTimer = setTimeout(() => {
+        if (
+          touchSession.mode === 'pan' &&
+          !touchSession.moved &&
+          !touchSession.longPress
+        ) {
+          touchSession.longPress = true;
+          sendTouchBehavior(
+            BilldDeskBehaviorEnum.rightClick,
+            touchLastPoint.x,
+            touchLastPoint.y
+          );
+        }
+      }, 620);
+    }
+    return;
+  }
+
+  if (isWatchMode.value) return;
+  touchSession.mode = 'pointer';
   sendTouchBehavior(BilldDeskBehaviorEnum.mouseMove, point.x, point.y);
   touchLongPressTimer = setTimeout(() => {
     if (
@@ -1845,42 +2011,37 @@ function handleTouchStart(event: TouchEvent) {
 }
 
 function handleTouchMove(event: TouchEvent) {
-  if (isWatchMode.value) return;
-  if (touchSession.mode === 'scroll' && event.touches.length >= 2) {
+  if (event.touches.length >= 2) {
     event.preventDefault();
-    const first = event.touches[0];
-    const second = event.touches[1];
-    const centerX = (first.clientX + second.clientX) / 2;
-    const centerY = (first.clientY + second.clientY) / 2;
-    const deltaX = centerX - touchSession.prevX;
-    const deltaY = centerY - touchSession.prevY;
-    if (Math.abs(deltaX) >= 1 || Math.abs(deltaY) >= 1) {
-      if (Math.abs(deltaY) >= Math.abs(deltaX)) {
-        const amount = Math.max(1, Math.min(18, Math.abs(deltaY)));
-        sendTouchBehavior(
-          deltaY < 0
-            ? BilldDeskBehaviorEnum.scrollDown
-            : BilldDeskBehaviorEnum.scrollUp,
-          0,
-          0,
-          amount
-        );
-      } else {
-        const amount = Math.max(1, Math.min(18, Math.abs(deltaX)));
-        sendTouchBehavior(
-          deltaX < 0
-            ? BilldDeskBehaviorEnum.scrollLeft
-            : BilldDeskBehaviorEnum.scrollRight,
-          0,
-          0,
-          amount
-        );
-      }
-      touchSession.prevX = centerX;
-      touchSession.prevY = centerY;
+    if (touchSession.mode !== 'pinch') beginPinchGesture(event);
+    if (touchSession.mode === 'pinch') updatePinchGesture(event);
+    return;
+  }
+  if (touchSession.mode === 'pinch' || touchSession.mode === 'suppress') return;
+  if (touchSession.mode === 'pan') {
+    event.preventDefault();
+    const touch = event.touches[0];
+    if (!touch) return;
+    const totalDx = touch.clientX - touchSession.startClientX;
+    const totalDy = touch.clientY - touchSession.startClientY;
+    if (!touchSession.moved && Math.hypot(totalDx, totalDy) > 6) {
+      touchSession.moved = true;
+      clearTouchLongPress();
+    }
+    if (
+      touchSession.moved &&
+      !touchSession.longPress &&
+      remoteZoom.scale > 1.001
+    ) {
+      setRemoteZoom(
+        remoteZoom.scale,
+        panStartTx + totalDx,
+        panStartTy + totalDy
+      );
     }
     return;
   }
+  if (isWatchMode.value) return;
   if (touchSession.mode !== 'pointer' || event.touches.length !== 1) return;
   event.preventDefault();
   const touch = event.touches[0];
@@ -1900,8 +2061,57 @@ function handleTouchMove(event: TouchEvent) {
 }
 
 function handleTouchEnd(event: TouchEvent) {
-  if (touchSession.mode === 'scroll') {
-    if (event.touches.length === 0) touchSession.mode = 'idle';
+  if (touchSession.mode === 'pinch') {
+    if (event.touches.length >= 2) return;
+    if (event.touches.length === 1) {
+      // 双指松开一指后，剩余手指只继续平移，不触发点击。
+      const remaining = event.touches[0];
+      touchSession.mode = 'pan';
+      touchSession.startClientX = remaining.clientX;
+      touchSession.startClientY = remaining.clientY;
+      touchSession.moved = true;
+      touchSession.longPress = false;
+      touchSession.suppressTap = true;
+      panStartTx = remoteZoom.tx;
+      panStartTy = remoteZoom.ty;
+      pinchGesture = null;
+      return;
+    }
+    resetTouchSession();
+    return;
+  }
+  if (touchSession.mode === 'pan') {
+    if (event.touches.length > 0) {
+      touchSession.suppressTap = true;
+      return;
+    }
+    clearTouchLongPress();
+    const changed = event.changedTouches[0];
+    const canClick =
+      !touchSession.moved &&
+      !touchSession.longPress &&
+      !touchSession.suppressTap &&
+      !isWatchMode.value;
+    if (canClick) {
+      const point = changed ? getTouchPoint(changed) : { ...touchLastPoint };
+      touchLastPoint.x = point.x;
+      touchLastPoint.y = point.y;
+      sendTouchBehavior(
+        BilldDeskBehaviorEnum.pressButtonLeft,
+        point.x,
+        point.y
+      );
+      sendTouchBehavior(
+        BilldDeskBehaviorEnum.releaseButtonLeft,
+        point.x,
+        point.y
+      );
+    }
+    resetTouchSession();
+    return;
+  }
+  if (touchSession.mode === 'suppress') {
+    if (event.touches.length === 0) resetTouchSession();
     return;
   }
   if (touchSession.mode !== 'pointer') return;
@@ -1923,13 +2133,10 @@ function handleTouchEnd(event: TouchEvent) {
       point.y
     );
   }
-  touchSession.mode = 'idle';
-  touchSession.dragging = false;
-  touchSession.longPress = false;
+  resetTouchSession();
 }
 
 function handleTouchCancel() {
-  clearTouchLongPress();
   if (touchSession.dragging) {
     sendTouchBehavior(
       BilldDeskBehaviorEnum.releaseButtonLeft,
@@ -1937,9 +2144,7 @@ function handleTouchCancel() {
       touchLastPoint.y
     );
   }
-  touchSession.mode = 'idle';
-  touchSession.dragging = false;
-  touchSession.longPress = false;
+  resetTouchSession();
 }
 
 function handleTouchRightClick() {
@@ -1966,13 +2171,11 @@ function clampMobileMousePosition() {
   const panel = mobileMousePanelRef.value;
   if (!panel || mobileMousePos.x < 0) return;
   const rect = panel.getBoundingClientRect();
-  const maxX = Math.max(
-    8,
-    window.innerWidth - mobileSidebarWidth() - rect.width - 8
-  );
-  const maxY = Math.max(8, window.innerHeight - rect.height - 8);
-  mobileMousePos.x = Math.min(maxX, Math.max(8, mobileMousePos.x));
-  mobileMousePos.y = Math.min(maxY, Math.max(8, mobileMousePos.y));
+  // 参考设计允许悬浮鼠标拖到屏幕任意位置（包括覆盖右侧栏）。
+  const maxX = Math.max(0, window.innerWidth - rect.width);
+  const maxY = Math.max(0, window.innerHeight - rect.height);
+  mobileMousePos.x = Math.min(maxX, Math.max(0, mobileMousePos.x));
+  mobileMousePos.y = Math.min(maxY, Math.max(0, mobileMousePos.y));
 }
 
 function positionMobileMousePanel() {
@@ -1981,70 +2184,91 @@ function positionMobileMousePanel() {
   const rect = panel.getBoundingClientRect();
   if (mobileMousePos.x < 0) {
     mobileMousePos.x = Math.max(
-      8,
+      0,
       window.innerWidth -
         mobileSidebarWidth() -
         rect.width -
-        Math.max(16, window.innerWidth * 0.025)
+        8
     );
-    mobileMousePos.y = Math.max(8, (window.innerHeight - rect.height) / 2);
+    mobileMousePos.y = Math.max(0, (window.innerHeight - rect.height) / 2);
   }
   clampMobileMousePosition();
 }
 
-function startMobileMouseDrag(event: PointerEvent) {
-  if (event.button !== 0 && event.pointerType === 'mouse') return;
-  const target = event.target as HTMLElement | null;
-  if (target?.closest('button, .mobile-mouse-pad')) return;
+function startVirtualMouseMove(event: PointerEvent) {
+  if (isWatchMode.value) return;
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
   const panel = mobileMousePanelRef.value;
   if (!panel) return;
   const rect = panel.getBoundingClientRect();
-  mobileMousePos.x = rect.left;
-  mobileMousePos.y = rect.top;
-  mobileMouseDragging.value = true;
-  mobileMouseDragState = {
+  if (mobileMousePos.x < 0) {
+    mobileMousePos.x = rect.left;
+    mobileMousePos.y = rect.top;
+  }
+  virtualMouseMoveState = {
     pointerId: event.pointerId,
-    startX: event.clientX,
-    startY: event.clientY,
-    originX: rect.left,
-    originY: rect.top,
+    lastX: event.clientX,
+    lastY: event.clientY,
   };
+  mobileMouseDragging.value = true;
   try {
-    panel.setPointerCapture(event.pointerId);
+    (event.currentTarget as Element | null)?.setPointerCapture?.(
+      event.pointerId
+    );
   } catch (error) {
-    // 某些 WebView 不支持 pointer capture 时仍可通过指针移动事件拖动。
+    // 不支持 pointer capture 时仍可在点阵区域内接收移动事件。
   }
 }
 
-function moveMobileMouseDrag(event: PointerEvent) {
-  const state = mobileMouseDragState;
+function moveVirtualMouseMove(event: PointerEvent) {
+  const state = virtualMouseMoveState;
   if (!state || state.pointerId !== event.pointerId) return;
-  mobileMousePos.x = state.originX + event.clientX - state.startX;
-  mobileMousePos.y = state.originY + event.clientY - state.startY;
-  clampMobileMousePosition();
+  const panel = mobileMousePanelRef.value;
+  if (!panel) return;
+  const dx = event.clientX - state.lastX;
+  const dy = event.clientY - state.lastY;
+  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
+  state.lastX = event.clientX;
+  state.lastY = event.clientY;
+  const rect = panel.getBoundingClientRect();
+  const currentX = mobileMousePos.x >= 0 ? mobileMousePos.x : rect.left;
+  const currentY = mobileMousePos.y >= 0 ? mobileMousePos.y : rect.top;
+  const nextX = Math.min(
+    Math.max(0, window.innerWidth - rect.width),
+    Math.max(0, currentX + dx)
+  );
+  const nextY = Math.min(
+    Math.max(0, window.innerHeight - rect.height),
+    Math.max(0, currentY + dy)
+  );
+  const appliedDx = nextX - currentX;
+  const appliedDy = nextY - currentY;
+  mobileMousePos.x = nextX;
+  mobileMousePos.y = nextY;
+  // 拖动八点区域时，悬浮鼠标和远端光标按同一屏幕位移一起移动，不按任何键。
+  if (appliedDx || appliedDy) {
+    moveRemotePointerByPixels(appliedDx, appliedDy);
+  }
 }
 
-function endMobileMouseDrag(event: PointerEvent) {
-  const state = mobileMouseDragState;
-  if (!state || state.pointerId !== event.pointerId) return;
-  mobileMouseDragState = null;
+function endVirtualMouseMove(event?: PointerEvent) {
   mobileMouseDragging.value = false;
-  try {
-    mobileMousePanelRef.value?.releasePointerCapture(event.pointerId);
-  } catch (error) {
-    // 已释放时忽略。
+  if (
+    event &&
+    virtualMouseMoveState &&
+    virtualMouseMoveState.pointerId !== event.pointerId
+  ) {
+    return;
   }
+  virtualMouseMoveState = null;
 }
 
 function closeMobilePanel() {
   stopMobileScroll();
+  cancelVirtualLeftPress();
+  clearPendingVirtualLeftTap();
+  endVirtualMouseMove();
   clearTimeout(mobileImeCommitTimer);
-  clearMobilePadTimers();
-  mobilePadTouch = null;
-  mobilePadMoved = false;
-  mobilePadLongPressHandled = false;
-  mobileMouseDragState = null;
-  mobileMouseDragging.value = false;
   mobilePanel.value = 'none';
   mobileSettingsOpen.value = false;
   mobileImeComposing = false;
@@ -2194,22 +2418,68 @@ function cycleMobileQuality() {
   window.$message?.success?.(`画质已切换为${quality.label}`);
 }
 
-function startMobileScroll(direction: 'up' | 'down') {
+function startMobileScroll(direction: 'up' | 'down', event?: PointerEvent) {
   stopMobileScroll();
-  const type =
-    direction === 'up'
-      ? BilldDeskBehaviorEnum.scrollUp
-      : BilldDeskBehaviorEnum.scrollDown;
-  const tick = () => sendTouchBehavior(type, 0, 0, 6);
-  tick();
-  mobileScrollTimer = setInterval(tick, 140);
+  mobileScrollDirection = direction;
+  mobileScrollLongPress = false;
+  if (event) {
+    try {
+      (event.currentTarget as Element | null)?.setPointerCapture?.(
+        event.pointerId
+      );
+    } catch (error) {
+      // 不支持 pointer capture 时仍以按钮自身的抬起事件结束滚动。
+    }
+  }
+  mobileScrollHoldTimer = setTimeout(() => {
+    mobileScrollHoldTimer = undefined;
+    if (!mobileScrollDirection) return;
+    // 长按后先连续滚动，松手立即停止；短按则在抬起时只滚动一格。
+    mobileScrollLongPress = true;
+    const tick = () => {
+      if (!mobileScrollDirection) return;
+      sendTouchBehavior(
+        mobileScrollDirection === 'up'
+          ? BilldDeskBehaviorEnum.scrollUp
+          : BilldDeskBehaviorEnum.scrollDown,
+        0,
+        0,
+        6
+      );
+    };
+    tick();
+    mobileScrollTimer = setInterval(tick, 120);
+  }, 320);
+}
+
+function finishMobileScroll() {
+  if (!mobileScrollDirection) return;
+  const direction = mobileScrollDirection;
+  const repeated = mobileScrollLongPress;
+  stopMobileScroll();
+  if (!repeated) {
+    sendTouchBehavior(
+      direction === 'up'
+        ? BilldDeskBehaviorEnum.scrollUp
+        : BilldDeskBehaviorEnum.scrollDown,
+      0,
+      0,
+      6
+    );
+  }
 }
 
 function stopMobileScroll() {
+  if (mobileScrollHoldTimer) {
+    clearTimeout(mobileScrollHoldTimer);
+    mobileScrollHoldTimer = undefined;
+  }
   if (mobileScrollTimer) {
     clearInterval(mobileScrollTimer);
     mobileScrollTimer = undefined;
   }
+  mobileScrollDirection = null;
+  mobileScrollLongPress = false;
 }
 
 function mobileLeftClick() {
@@ -2234,100 +2504,143 @@ function mobileDoubleClick() {
   );
 }
 
-function clearMobilePadTimers() {
-  clearTimeout(mobilePadLongPressTimer);
-  clearTimeout(mobilePadTapTimer);
-  mobilePadLongPressTimer = undefined;
-  mobilePadTapTimer = undefined;
-}
-
-function handleMobileMousePadStart(event: TouchEvent) {
-  if (isWatchMode.value) return;
-  const touch = event.touches[0];
-  if (!touch) return;
-  clearMobilePadTimers();
-  mobilePadTouch = { x: touch.clientX, y: touch.clientY };
-  mobilePadMoved = false;
-  mobilePadLongPressHandled = false;
-  mobilePadStartedAt = Date.now();
-  mobilePadLongPressTimer = setTimeout(() => {
-    if (
-      !mobilePadTouch ||
-      mobilePadMoved ||
-      Date.now() - mobilePadStartedAt < 480
-    ) {
-      return;
-    }
-    mobilePadLongPressHandled = true;
-    mobilePadLastTapAt = 0;
-    handleTouchRightClick();
-    try {
-      navigator.vibrate?.(15);
-    } catch (error) {
-      // 部分 WebView 不支持震动，忽略即可。
-    }
-  }, 520);
-}
-
-function handleMobileMousePadMove(event: TouchEvent) {
-  if (!mobilePadTouch || isWatchMode.value) return;
-  const touch = event.touches[0];
-  if (!touch) return;
-  const dx = touch.clientX - mobilePadTouch.x;
-  const dy = touch.clientY - mobilePadTouch.y;
-  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
-  if (!mobilePadMoved && Math.hypot(dx, dy) > 3) {
-    mobilePadMoved = true;
-    clearTimeout(mobilePadLongPressTimer);
-    mobilePadLongPressTimer = undefined;
-    clearTimeout(mobilePadTapTimer);
-    mobilePadTapTimer = undefined;
+function clearPendingVirtualLeftTap() {
+  if (virtualLeftTapTimer) {
+    clearTimeout(virtualLeftTapTimer);
+    virtualLeftTapTimer = undefined;
   }
-  const rect = videoWrapRef.value?.getBoundingClientRect();
-  const scale = rect
-    ? 1000 / Math.max(1, Math.min(rect.width, rect.height))
-    : 1;
-  touchLastPoint.x = Math.max(
-    0,
-    Math.min(1000, touchLastPoint.x + dx * scale * 1.6)
-  );
-  touchLastPoint.y = Math.max(
-    0,
-    Math.min(1000, touchLastPoint.y + dy * scale * 1.6)
-  );
+}
+
+function beginVirtualLeftHold() {
+  if (!virtualLeftPointer || virtualLeftHeld.value) return;
+  if (virtualLeftHoldTimer) {
+    clearTimeout(virtualLeftHoldTimer);
+    virtualLeftHoldTimer = undefined;
+  }
+  clearPendingVirtualLeftTap();
+  virtualLeftLastTapAt = 0;
+  virtualLeftHeld.value = true;
   sendTouchBehavior(
-    BilldDeskBehaviorEnum.mouseMove,
+    BilldDeskBehaviorEnum.pressButtonLeft,
     touchLastPoint.x,
     touchLastPoint.y
   );
-  mobilePadTouch = { x: touch.clientX, y: touch.clientY };
 }
 
-function handleMobileMousePadEnd() {
-  if (!mobilePadTouch) return;
-  clearTimeout(mobilePadLongPressTimer);
-  mobilePadLongPressTimer = undefined;
-  const moved = mobilePadMoved;
-  const longPressed = mobilePadLongPressHandled;
-  mobilePadTouch = null;
-  mobilePadMoved = false;
-  mobilePadLongPressHandled = false;
-  if (longPressed || moved) return;
+function startVirtualLeftPress(event: PointerEvent) {
+  if (isWatchMode.value) return;
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  if (virtualLeftPointer) cancelVirtualLeftPress();
+  if (Date.now() - virtualLeftLastTapAt < 320) {
+    // 第二下按下时先取消第一下的延迟单击，避免双击变成三击。
+    clearPendingVirtualLeftTap();
+  }
+  virtualLeftPointer = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    lastX: event.clientX,
+    lastY: event.clientY,
+  };
+  if (virtualLeftHoldTimer) clearTimeout(virtualLeftHoldTimer);
+  virtualLeftHoldTimer = setTimeout(() => {
+    virtualLeftHoldTimer = undefined;
+    if (virtualLeftPointer && !virtualLeftHeld.value) {
+      // 按住左键不动超过阈值后保持左键按下，松开时才释放。
+      beginVirtualLeftHold();
+    }
+  }, 230);
+  try {
+    (event.currentTarget as Element | null)?.setPointerCapture?.(
+      event.pointerId
+    );
+  } catch (error) {
+    // 不支持 pointer capture 时仍可接收区域内的移动。
+  }
+}
+
+function moveVirtualLeftPress(event: PointerEvent) {
+  const pointer = virtualLeftPointer;
+  if (!pointer || pointer.pointerId !== event.pointerId) return;
+  if (!virtualLeftHeld.value) {
+    if (
+      Math.hypot(
+        event.clientX - pointer.startX,
+        event.clientY - pointer.startY
+      ) < 4
+    ) {
+      return;
+    }
+    // 按住左键并拖动：先左键按下，再按手指位移移动远端光标。
+    beginVirtualLeftHold();
+  }
+  const dx = event.clientX - pointer.lastX;
+  const dy = event.clientY - pointer.lastY;
+  pointer.lastX = event.clientX;
+  pointer.lastY = event.clientY;
+  if (dx || dy) moveRemotePointerByPixels(dx, dy);
+}
+
+function endVirtualLeftPress(event: PointerEvent) {
+  const pointer = virtualLeftPointer;
+  if (!pointer || pointer.pointerId !== event.pointerId) return;
+  if (virtualLeftHoldTimer) {
+    clearTimeout(virtualLeftHoldTimer);
+    virtualLeftHoldTimer = undefined;
+  }
+  const wasHeld = virtualLeftHeld.value;
+  virtualLeftPointer = null;
+  if (wasHeld) {
+    virtualLeftHeld.value = false;
+    virtualLeftLastTapAt = 0;
+    sendTouchBehavior(
+      BilldDeskBehaviorEnum.releaseButtonLeft,
+      touchLastPoint.x,
+      touchLastPoint.y
+    );
+    return;
+  }
   const now = Date.now();
-  if (now - mobilePadLastTapAt < 320) {
-    mobilePadLastTapAt = 0;
-    clearTimeout(mobilePadTapTimer);
-    mobilePadTapTimer = undefined;
+  if (now - virtualLeftLastTapAt < 320) {
+    virtualLeftLastTapAt = 0;
+    clearPendingVirtualLeftTap();
     mobileDoubleClick();
     return;
   }
-  mobilePadLastTapAt = now;
-  clearTimeout(mobilePadTapTimer);
-  mobilePadTapTimer = setTimeout(() => {
-    mobilePadTapTimer = undefined;
-    mobilePadLastTapAt = 0;
+  virtualLeftLastTapAt = now;
+  clearPendingVirtualLeftTap();
+  virtualLeftTapTimer = setTimeout(() => {
+    virtualLeftTapTimer = undefined;
+    virtualLeftLastTapAt = 0;
     mobileLeftClick();
   }, 230);
+}
+
+function cancelVirtualLeftPress(event?: PointerEvent) {
+  if (
+    event &&
+    virtualLeftPointer &&
+    virtualLeftPointer.pointerId !== event.pointerId
+  ) {
+    return;
+  }
+  if (virtualLeftHoldTimer) {
+    clearTimeout(virtualLeftHoldTimer);
+    virtualLeftHoldTimer = undefined;
+  }
+  if (!virtualLeftPointer) return;
+  const wasHeld = virtualLeftHeld.value;
+  virtualLeftPointer = null;
+  virtualLeftLastTapAt = 0;
+  clearPendingVirtualLeftTap();
+  if (wasHeld) {
+    virtualLeftHeld.value = false;
+    sendTouchBehavior(
+      BilldDeskBehaviorEnum.releaseButtonLeft,
+      touchLastPoint.x,
+      touchLastPoint.y
+    );
+  }
 }
 </script>
 
@@ -3106,33 +3419,28 @@ function handleMobileMousePadEnd() {
 }
 
 
+
 .mobile-mouse-panel {
   position: fixed;
   top: 50%;
-  right: calc(var(--mobile-sidebar-width) + 14px);
+  right: calc(var(--mobile-sidebar-width) + 6px);
   z-index: 1100;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
   box-sizing: border-box;
-  width: clamp(118px, 14vw, 132px);
-  padding: 6px 9px 9px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  border-radius: 28px;
-  background: rgba(239, 244, 249, 0.42);
-  box-shadow:
-    0 10px 26px rgba(21, 36, 56, 0.15),
-    inset 0 1px 0 rgba(255, 255, 255, 0.36);
-  color: #1f2937;
+  width: 144px;
+  height: 200px;
+  border-radius: 46px 46px 68px 68px;
+  background: rgba(255, 255, 255, 0.6);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   transform: translateY(-50%);
-  backdrop-filter: blur(12px) saturate(1.08);
-  -webkit-backdrop-filter: blur(12px) saturate(1.08);
+  backdrop-filter: blur(5px) saturate(1.05);
+  -webkit-backdrop-filter: blur(5px) saturate(1.05);
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
   transition:
-    box-shadow 0.16s ease,
-    background-color 0.16s ease;
+    background-color 0.12s ease,
+    box-shadow 0.12s ease;
 
   &.is-positioned {
     right: auto;
@@ -3141,89 +3449,75 @@ function handleMobileMousePadEnd() {
     transform: none;
   }
 
+  &.left-holding,
   &.dragging {
-    background: rgba(245, 249, 253, 0.6);
-    box-shadow:
-      0 14px 32px rgba(15, 29, 48, 0.2),
-      inset 0 1px 0 rgba(255, 255, 255, 0.48);
+    background: rgba(255, 255, 255, 0.68);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  }
+
+  // 主体中间有一条很淡的分隔线，绿色滚轮覆盖在它上方。
+  &::after {
+    position: absolute;
+    top: 100px;
+    right: 0;
+    left: 0;
+    z-index: 2;
+    height: 1px;
+    background: rgba(0, 0, 0, 0.14);
+    content: '';
+    pointer-events: none;
   }
 }
 
-.mobile-mouse-grip {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: 100%;
-  height: 8px;
-  margin-bottom: -2px;
-  cursor: grab;
-
-  span {
-    width: 3px;
-    height: 3px;
-    border-radius: 50%;
-    background: rgba(100, 116, 139, 0.5);
-  }
-}
-
-.mobile-mouse-controls {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-}
-
-.mobile-mouse-key {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 30px;
-  height: 44px;
+.mobile-mouse-click-zone {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  width: 50%;
+  height: 100%;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.52);
-  border-radius: 16px;
+  border: 0;
   outline: 0;
-  background: rgba(255, 255, 255, 0.42);
-  color: rgba(31, 41, 55, 0.78);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
+  background: transparent;
   cursor: pointer;
-  user-select: none;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color 0.1s ease,
-    transform 0.1s ease;
+  transition: background-color 0.08s ease;
+}
+
+.mobile-mouse-click-left {
+  left: 0;
+  border-radius: 46px 0 0 68px;
+}
+
+.mobile-mouse-click-right {
+  right: 0;
+  border-radius: 0 46px 68px 0;
 
   &:active {
-    background: rgba(255, 255, 255, 0.76);
-    transform: scale(0.94);
+    background: rgba(255, 255, 255, 0.12);
   }
+}
 
-  &:disabled {
-    opacity: 0.35;
-  }
+.mobile-mouse-panel.left-holding .mobile-mouse-click-left {
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .mobile-mouse-wheel {
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  z-index: 4;
   display: flex;
-  flex: none;
   flex-direction: column;
   width: 42px;
-  height: clamp(84px, 24vh, 100px);
+  height: 125px;
   overflow: hidden;
   border-radius: 21px;
-  background: linear-gradient(
-    180deg,
-    rgba(16, 206, 143, 0.88) 0%,
-    rgba(8, 183, 126, 0.9) 100%
-  );
-  box-shadow:
-    0 5px 12px rgba(12, 181, 130, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  background: #01c19c;
+  box-shadow: 0 4px 12px rgba(0, 150, 122, 0.16);
+  transform: translateX(-50%);
+  touch-action: none;
 
   button {
     display: grid;
@@ -3238,52 +3532,47 @@ function handleMobileMousePadEnd() {
     -webkit-tap-highlight-color: transparent;
 
     &:active {
-      background: rgba(0, 0, 0, 0.07);
-    }
-
-    &:first-child {
-      border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(0, 80, 65, 0.08);
     }
   }
 
   svg {
-    width: 22px;
-    height: 22px;
-    fill: rgba(255, 255, 255, 0.96);
+    width: 24px;
+    height: 24px;
+    fill: #f8fffd;
+    pointer-events: none;
   }
 }
 
-.mobile-mouse-pad {
-  display: flex;
-  align-items: center;
+.mobile-mouse-dots {
+  position: absolute;
+  top: 116px;
+  left: 50%;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: repeat(4, 6px);
+  grid-auto-rows: 6px;
+  gap: 8px;
+  align-content: center;
   justify-content: center;
-  gap: 4px;
   box-sizing: border-box;
-  width: 100%;
-  height: 32px;
-  padding: 0 6px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.18);
-  color: rgba(71, 85, 105, 0.66);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  user-select: none;
+  width: 96px;
+  height: 40px;
+  border-radius: 18px;
+  transform: translateX(-50%);
+  cursor: grab;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
 
-  svg {
-    flex: none;
-    width: 13px;
-    height: 13px;
-    fill: currentColor;
-    opacity: 0.78;
-  }
-
   &:active {
-    background: rgba(255, 255, 255, 0.32);
-    color: rgba(51, 65, 85, 0.88);
+    cursor: grabbing;
   }
+}
+
+.mobile-mouse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.16);
 }
 </style>

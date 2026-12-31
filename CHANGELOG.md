@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.2.2 - 2026-12-31
+
+### Reference-style virtual mouse
+
+- Rebuilt the mobile virtual mouse to match the translucent reference design: a 144×200px white glass capsule, a centered green vertical scroll pill with up/down triangles, and a 2×4 grid of eight translucent drag dots.
+- Tapping/holding the area left of the wheel is the left mouse button; dragging while holding it sends a normal left-button drag (selection, moving icons/windows). A short tap clicks and two quick taps double-click.
+- Tapping the area right of the wheel triggers the right mouse button.
+- Dragging the eight-dot area moves the floating mouse and the remote cursor together by the same screen delta, without pressing any mouse button.
+- The scroll wheel scrolls one notch on tap and scrolls continuously while held.
+- The floating mouse can be dragged anywhere in the viewport, including across the right toolbar.
+
+### Pinch zoom on remote screen
+
+- Two-finger pinch zooms the remote screen around the pinch center, from 1× (original size) up to 3×; zoom cannot go below original size.
+- Zoom remains after the fingers lift. Pinching back down to 1× resets the view to original size.
+- When zoomed above 1×, a single-finger drag pans the enlarged view; a single tap still left-clicks at the mapped remote position and a long press still right-clicks. Moving the remote pointer is still available through the floating mouse.
+- Zoom is applied only to the mobile remote view and does not change the remote display resolution or the Windows desktop view.
+
+### Versions
+
+- Android versionCode 16 / versionName 1.2.2; Windows and Web UI bumped to 1.2.2 for consistency.
+- Server upgraded to v1.2.2 for the new admin memory-management APIs; older v1.2.0 server deployments continue to support v1.2.2 clients.
+
+### Admin memory management
+
+- Added a new “内存管理” tab in the admin Web console.
+- Shows host memory/Swap/load, backend Node process RSS and heap, Docker container memory, Redis memory/fragmentation/keys/clients, MySQL connections, Buffer Pool, sessions and table sizes.
+- Added safe actions: Redis `MEMORY PURGE`, Redis transient presence/rate-limit key cleanup, MySQL expired/revoked session cleanup, DeskControl table `OPTIMIZE TABLE`, and bounded systemd journal vacuum.
+- Added log viewer for backend journald, Caddy files and Docker containers (coturn/MySQL/Redis), with graceful capability detection for non-Docker or non-systemd deployments.
+
 ## v1.2.1 - 2026-12-30
 
 ### Compact virtual mouse

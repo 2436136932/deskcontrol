@@ -13,7 +13,7 @@
       class="center-card login-card"
     >
       <div class="brand">DeskControl <b>管理台</b></div>
-      <div class="muted">服务器管理端 · v1.2.1</div>
+      <div class="muted">服务器管理端 · v1.2.2</div>
       <template v-if="origin">
         <label>管理员账号</label>
         <input
@@ -68,6 +68,7 @@
         <div class="top-actions">
           <button class="tab" :class="{ active: tab === 'devices' }" @click="switchTab('devices')">设备管理</button>
           <button class="tab" :class="{ active: tab === 'users' }" @click="switchTab('users')">用户管理</button>
+          <button class="tab" :class="{ active: tab === 'system' }" @click="switchTab('system')">内存管理</button>
           <button class="tab" :class="{ active: tab === 'settings' }" @click="switchTab('settings')">服务器设置</button>
           <button class="btn small" @click="logout">退出登录</button>
         </div>
@@ -75,7 +76,7 @@
 
       <main class="content">
         <div v-if="error" class="error top-error">{{ error }}</div>
-        <div class="stats">
+        <div v-if="tab !== 'system'" class="stats">
           <div class="stat"><span>普通用户</span><strong>{{ stats.totalUsers }}</strong></div>
           <div class="stat"><span>可被控设备</span><strong>{{ stats.totalDevices }}</strong></div>
           <div class="stat"><span>已登录账号的在线设备</span><strong>{{ stats.onlineDevices }}</strong></div>
@@ -233,6 +234,152 @@
             </div>
           </div>
         </section>
+
+        <section v-if="tab === 'system'">
+          <div class="section-head">
+            <div>
+              <h2>内存管理</h2>
+              <p>查看云服务器内存、后端进程、Docker 容器、MySQL、Redis 与日志占用。清理操作立即在当前服务器执行，仅管理员可操作。</p>
+            </div>
+            <button class="btn" :disabled="systemLoading" @click="refreshSystem">{{ systemLoading ? '读取中…' : '刷新状态' }}</button>
+          </div>
+
+          <div v-if="!systemOverview && systemLoading" class="setting-card system-loading">正在读取服务器状态…</div>
+          <div v-else-if="!systemOverview" class="setting-card system-loading">暂无监控数据，请点击“刷新状态”。</div>
+          <template v-else>
+            <div class="sys-grid">
+              <article class="sys-card">
+                <div class="sys-card-head">
+                  <span>服务器内存</span>
+                  <span class="pill" :class="tonePill(systemOverview.host.memory.usedPercent)">{{ formatPercent(systemOverview.host.memory.usedPercent) }}</span>
+                </div>
+                <div class="sys-big">{{ formatBytes(systemOverview.host.memory.usedBytes) }} <small>/ {{ formatBytes(systemOverview.host.memory.totalBytes) }}</small></div>
+                <div class="sys-meter"><i :class="toneClass(systemOverview.host.memory.usedPercent)" :style="{ width: clampPercent(systemOverview.host.memory.usedPercent) }"></i></div>
+                <div class="sys-kv">
+                  <div><span>可用</span><b>{{ formatBytes(systemOverview.host.memory.availableBytes) }}</b></div>
+                  <div><span>缓存 / Buffers</span><b>{{ formatBytes(systemOverview.host.memory.cachedBytes) }}</b></div>
+                  <div><span>Swap 已用</span><b>{{ formatBytes(systemOverview.host.memory.swapUsedBytes) }}</b></div>
+                </div>
+                <div class="sys-foot">负载 {{ systemOverview.host.loadAverage.join(' / ') }} · 运行 {{ formatDuration(systemOverview.host.uptimeSeconds) }}</div>
+              </article>
+
+              <article class="sys-card">
+                <div class="sys-card-head">
+                  <span>后端 Node 进程</span>
+                  <span class="pill" :class="tonePill(systemOverview.process.heapUsedPercent)">Heap {{ formatPercent(systemOverview.process.heapUsedPercent) }}</span>
+                </div>
+                <div class="sys-big">{{ formatBytes(systemOverview.process.rssBytes) }} <small>RSS · PID {{ systemOverview.process.pid }}</small></div>
+                <div class="sys-meter"><i :class="toneClass(systemOverview.process.heapUsedPercent)" :style="{ width: clampPercent(systemOverview.process.heapUsedPercent) }"></i></div>
+                <div class="sys-kv">
+                  <div><span>Heap 已用</span><b>{{ formatBytes(systemOverview.process.heapUsedBytes) }}</b></div>
+                  <div><span>Heap 总量</span><b>{{ formatBytes(systemOverview.process.heapTotalBytes) }}</b></div>
+                  <div><span>Native / Buffer</span><b>{{ formatBytes(systemOverview.process.externalBytes + systemOverview.process.arrayBuffersBytes) }}</b></div>
+                </div>
+                <div class="sys-foot">Node {{ systemOverview.host.nodeVersion }} · 进程运行 {{ formatDuration(systemOverview.process.uptimeSeconds) }}</div>
+              </article>
+
+              <article class="sys-card">
+                <div class="sys-card-head">
+                  <span>Redis 缓存</span>
+                  <span class="pill" :class="systemOverview.redis.reachable ? (systemOverview.redis.fragmentationRatio > 3 ? 'amber' : 'green') : 'red'">{{ systemOverview.redis.reachable ? (systemOverview.redis.fragmentationRatio > 3 ? '运行中 · 碎片偏高' : '运行中') : '不可用' }}</span>
+                </div>
+                <template v-if="systemOverview.redis.reachable">
+                  <div class="sys-big">{{ systemOverview.redis.usedMemoryHuman || formatBytes(systemOverview.redis.usedMemoryBytes) }} <small>/ {{ systemOverview.redis.maxMemoryBytes ? formatBytes(systemOverview.redis.maxMemoryBytes) : '未设上限' }}</small></div>
+                  <div class="sys-meter"><i :class="toneClass(systemOverview.redis.usedMemoryPercent || 0)" :style="{ width: clampPercent(systemOverview.redis.usedMemoryPercent || 0) }"></i></div>
+                  <div class="sys-kv">
+                    <div><span>峰值</span><b>{{ systemOverview.redis.usedMemoryPeakHuman || formatBytes(systemOverview.redis.usedMemoryPeakBytes) }}</b></div>
+                    <div><span>碎片率</span><b>{{ Number(systemOverview.redis.fragmentationRatio || 0).toFixed(2) }}</b></div>
+                    <div><span>Key / 客户端</span><b>{{ systemOverview.redis.keys }} / {{ systemOverview.redis.connectedClients }}</b></div>
+                  </div>
+                  <div class="sys-actions">
+                    <button class="btn tiny" :disabled="busy" @click="redisPurge">释放内存碎片</button>
+                    <button class="btn tiny" :disabled="busy" @click="redisClearTemp">清理临时在线缓存</button>
+                  </div>
+                  <div class="sys-foot">Redis {{ systemOverview.redis.version }} · 分配器 {{ systemOverview.redis.allocator || '—' }}</div>
+                </template>
+                <div v-else class="sys-error">{{ systemOverview.redis.error }}</div>
+              </article>
+
+              <article class="sys-card">
+                <div class="sys-card-head">
+                  <span>MySQL 数据库</span>
+                  <span class="pill" :class="systemOverview.mysql.reachable ? 'green' : 'red'">{{ systemOverview.mysql.reachable ? '运行中' : '不可用' }}</span>
+                </div>
+                <template v-if="systemOverview.mysql.reachable">
+                  <div class="sys-big">{{ formatBytes(systemOverview.mysql.bufferPoolDataBytes) }} <small>/ {{ formatBytes(systemOverview.mysql.bufferPoolBytes) }} Buffer Pool</small></div>
+                  <div class="sys-meter"><i :class="toneClass(systemOverview.mysql.bufferPoolUsagePercent)" :style="{ width: clampPercent(systemOverview.mysql.bufferPoolUsagePercent) }"></i></div>
+                  <div class="sys-kv">
+                    <div><span>连接 / 运行线程</span><b>{{ systemOverview.mysql.threadsConnected }} / {{ systemOverview.mysql.threadsRunning }}</b></div>
+                    <div><span>会话（可清理）</span><b>{{ systemOverview.mysql.sessions.userSessions + systemOverview.mysql.sessions.adminSessions }}（{{ systemOverview.mysql.sessions.userSessionsStale + systemOverview.mysql.sessions.adminSessionsStale }}）</b></div>
+                    <div><span>数据库大小</span><b>{{ formatBytes(systemOverview.mysql.tables.totalBytes) }} · {{ systemOverview.mysql.tables.count }} 表</b></div>
+                  </div>
+                  <div class="sys-actions">
+                    <button class="btn tiny" :disabled="busy" @click="pruneMysqlSessions">清理过期会话</button>
+                    <button class="btn tiny" :disabled="busy" @click="optimizeMysql">优化数据表</button>
+                  </div>
+                  <div class="sys-foot">MySQL {{ systemOverview.mysql.version }} · 最大连接 {{ systemOverview.mysql.maxConnections }}</div>
+                </template>
+                <div v-else class="sys-error">{{ systemOverview.mysql.error }}</div>
+              </article>
+            </div>
+
+            <div class="setting-card sys-block">
+              <div class="sys-card-head">
+                <span>Docker 容器内存</span>
+                <span class="muted small">数据来自本机 docker stats</span>
+              </div>
+              <div v-if="systemOverview.containers.available" class="container-grid">
+                <div v-for="c in systemOverview.containers.containers" :key="c.name" class="container-card">
+                  <div class="container-head"><strong>{{ containerLabel(c.name) }}</strong><span>{{ formatPercent(c.memPercent) }}</span></div>
+                  <div class="sys-meter small"><i :class="toneClass(c.memPercent)" :style="{ width: clampPercent(c.memPercent) }"></i></div>
+                  <div class="container-meta">{{ c.memUsage }} · CPU {{ Number(c.cpuPercent || 0).toFixed(2) }}%</div>
+                </div>
+              </div>
+              <div v-else class="muted small sys-empty">{{ systemOverview.containers.message }}</div>
+            </div>
+
+            <div class="setting-card sys-block">
+              <div class="sys-card-head">
+                <span>日志占用与清理</span>
+                <span class="pill" :class="systemOverview.logs.journal.bytes > 200 * 1024 * 1024 ? 'red' : 'gray'">journal {{ formatBytes(systemOverview.logs.journal.bytes) }}</span>
+              </div>
+              <div class="sys-log-summary">
+                <div><span>系统日志 journald</span><b>{{ formatBytes(systemOverview.logs.journal.bytes) }}</b></div>
+                <div><span>DeskControl 日志目录</span><b>{{ formatBytes(systemOverview.logs.app.bytes) }}</b><em>{{ systemOverview.logs.app.path }}</em></div>
+                <div><span>Docker 容器日志文件</span><b>{{ formatBytes(systemOverview.logs.dockerContainersBytes) }}</b></div>
+              </div>
+              <div class="sys-actions log-clean-actions">
+                <label>系统日志保留上限 <input v-model.number="systemLogKeepMb" class="input sys-number" type="number" min="16" max="2048" /> MB</label>
+                <button class="btn danger" :disabled="busy || !systemOverview.logs.journal.available" @click="vacuumSystemLogs">清理系统日志</button>
+                <span class="muted small">清理 systemd-journald 旧日志，不会删除账号、设备、版本数据。Caddy 访问日志由自身按 5MB 轮转。</span>
+              </div>
+            </div>
+
+            <div class="setting-card sys-block log-viewer-card">
+              <div class="sys-card-head">
+                <span>查看服务日志</span>
+                <div class="row log-tools">
+                  <select v-model="logSource" class="input sys-select" :disabled="logLoading" @change="loadSystemLogs">
+                    <option value="backend">后端服务（journald）</option>
+                    <option value="caddy">Caddy 访问日志</option>
+                    <option value="coturn">coturn（Docker）</option>
+                    <option value="mysql">MySQL（Docker）</option>
+                    <option value="redis">Redis（Docker）</option>
+                  </select>
+                  <select v-model.number="logTail" class="input sys-select narrow" :disabled="logLoading" @change="loadSystemLogs">
+                    <option :value="100">最近 100 行</option>
+                    <option :value="200">最近 200 行</option>
+                    <option :value="500">最近 500 行</option>
+                  </select>
+                  <button class="btn small" :disabled="logLoading" @click="loadSystemLogs">{{ logLoading ? '加载中…' : '刷新日志' }}</button>
+                </div>
+              </div>
+              <div v-if="logMessage" class="muted small log-message">{{ logMessage }}</div>
+              <pre v-if="logLines.length" class="log-viewer">{{ logLines.join('\n') }}</pre>
+              <div v-else-if="!logLoading" class="muted small sys-empty">暂无日志可显示</div>
+            </div>
+          </template>
+        </section>
       </main>
     </template>
   </div>
@@ -261,7 +408,7 @@ const serverNameEdit = ref('');
 const loginForm = reactive({ username: '', password: '' });
 const pwdForm = reactive({ current: '', next: '', confirm: '' });
 const adminForm = reactive({ username: '', currentPassword: '', newPassword: '', confirm: '' });
-const tab = ref<'devices' | 'users' | 'settings'>('devices');
+const tab = ref<'devices' | 'users' | 'settings' | 'system'>('devices');
 const users = ref<any[]>([]);
 const devices = ref<any[]>([]);
 const stats = reactive({ totalUsers: 0, totalDevices: 0, onlineDevices: 0 });
@@ -273,6 +420,14 @@ const deviceSearch = ref('');
 const deviceScope = ref<'all' | 'owned' | 'anonymous'>('all');
 let devicePollTimer: ReturnType<typeof setInterval> | undefined;
 let deviceRefreshing = false;
+const systemOverview = ref<any>(null);
+const systemLoading = ref(false);
+const systemLogKeepMb = ref(64);
+const logSource = ref<'backend' | 'caddy' | 'coturn' | 'mysql' | 'redis'>('backend');
+const logTail = ref(200);
+const logLines = ref<string[]>([]);
+const logMessage = ref('');
+const logLoading = ref(false);
 
 const filteredDevices = computed(() => {
   const q = deviceSearch.value.toLowerCase();
@@ -359,6 +514,10 @@ async function logout() {
   adminForm.confirm = '';
   users.value = [];
   devices.value = [];
+  systemOverview.value = null;
+  logLines.value = [];
+  logMessage.value = '';
+  tab.value = 'devices';
   loginForm.username = '';
   loginForm.password = '';
 }
@@ -396,8 +555,167 @@ async function refreshDevices() {
   }
 }
 
+async function refreshSystem() {
+  if (!token.value || !session.username || session.mustChangePassword) return;
+  systemLoading.value = true;
+  try {
+    systemOverview.value = await adminRequest('/system/overview', { timeoutMs: 25000 });
+  } catch (e) {
+    err(e);
+  } finally {
+    systemLoading.value = false;
+  }
+}
+
+async function loadSystemLogs() {
+  if (!token.value || !session.username || session.mustChangePassword) return;
+  logLoading.value = true;
+  logMessage.value = '';
+  try {
+    const data = await adminRequest(
+      `/system/logs?source=${encodeURIComponent(logSource.value)}&tail=${Number(logTail.value) || 200}`,
+      { timeoutMs: 20000 }
+    );
+    logLines.value = Array.isArray(data.lines) ? data.lines : [];
+    logMessage.value = data.message || '';
+  } catch (e: any) {
+    logLines.value = [];
+    logMessage.value = e?.message || '读取日志失败';
+    if (e?.status === 401) err(e);
+  } finally {
+    logLoading.value = false;
+  }
+}
+
+async function runSystemAction(action: string, payload: Record<string, any>, confirmText: string) {
+  if (!window.confirm(confirmText)) return;
+  busy.value = true;
+  error.value = '';
+  try {
+    const result = await adminRequest('/system/cleanup', {
+      method: 'POST',
+      body: { action, ...payload },
+      timeoutMs: 60000,
+    });
+    if ((window as any).$message) {
+      (window as any).$message.success(result?.message || '操作已完成');
+    }
+    await refreshSystem();
+    if (action === 'logs-vacuum') await loadSystemLogs();
+  } catch (e) {
+    err(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+function redisPurge() {
+  return runSystemAction(
+    'redis-purge',
+    {},
+    '向 Redis 发送 MEMORY PURGE，尝试把已释放的内存页归还操作系统。操作期间缓存服务可能有极短延迟，是否继续？'
+  );
+}
+
+function redisClearTemp() {
+  return runSystemAction(
+    'redis-temp',
+    {},
+    '清理限流计数、账号在线状态和旧设备 socket 临时键？在线状态会自动重建，不会删除账号、会话、登录失败计数或管理员锁定策略。'
+  );
+}
+
+function pruneMysqlSessions() {
+  return runSystemAction(
+    'mysql-prune-sessions',
+    {},
+    '删除过期、已撤销或已撤销超过一天的登录会话？当前仍有效的登录会话不会受影响。'
+  );
+}
+
+function optimizeMysql() {
+  return runSystemAction(
+    'mysql-optimize',
+    {},
+    '对 DeskControl 的 MySQL 数据表执行 OPTIMIZE TABLE 释放碎片并整理索引。操作期间可能短暂占用 CPU 或锁表，是否继续？'
+  );
+}
+
+async function vacuumSystemLogs() {
+  const keepMb = Number(systemLogKeepMb.value);
+  if (!Number.isInteger(keepMb) || keepMb < 16 || keepMb > 2048) {
+    error.value = '系统日志保留上限需为 16-2048 MB 的整数';
+    return;
+  }
+  return runSystemAction(
+    'logs-vacuum',
+    { keepMb },
+    `轮转并清理 systemd-journald 历史日志，仅保留上限约 ${keepMb} MB？此操作不会删除 DeskControl 的账号、设备或版本数据。`
+  );
+}
+
+function formatBytes(value: any) {
+  const n = Number(value) || 0;
+  if (n <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let v = n;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
+  return `${v.toFixed(i === 0 ? 0 : v >= 100 ? 0 : 1)} ${units[i]}`;
+}
+
+function formatPercent(value: any) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return `${n.toFixed(1)}%`;
+}
+
+function clampPercent(value: any) {
+  const n = Number(value) || 0;
+  return `${Math.max(0, Math.min(100, n))}%`;
+}
+
+function toneClass(value: any) {
+  const n = Number(value) || 0;
+  if (n >= 95) return 'hot';
+  if (n >= 85) return 'warn';
+  return 'ok';
+}
+
+function tonePill(value: any) {
+  const tone = toneClass(value);
+  return tone === 'hot' ? 'red' : tone === 'warn' ? 'amber' : 'green';
+}
+
+function formatDuration(value: any) {
+  const total = Math.max(0, Math.floor(Number(value) || 0));
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  if (days > 0) return `${days} 天 ${hours} 小时`;
+  if (hours > 0) return `${hours} 小时 ${minutes} 分钟`;
+  return `${minutes} 分钟`;
+}
+
+function containerLabel(name: string) {
+  const labels: Record<string, string> = {
+    'deskcontrol-mysql': 'MySQL',
+    'deskcontrol-redis': 'Redis',
+    'deskcontrol-caddy': 'Caddy',
+    'deskcontrol-coturn': 'coturn',
+  };
+  return labels[name] || name;
+}
+
 async function switchTab(next: typeof tab.value) {
   tab.value = next;
+  if (next === 'system') {
+    await Promise.all([refreshSystem(), loadSystemLogs()]);
+    return;
+  }
   await refreshAll();
 }
 
@@ -647,6 +965,7 @@ tr.disabled td { opacity:.62; }
 .hint { margin-top:3px; color:#e1b747; font-size:11px; }
 .pill { display:inline-block; padding:3px 8px; border-radius:99px; font-size:11px; font-style:normal; }
 .pill.green { background:rgba(80,200,120,.13); color:#81d79e; }
+.pill.amber { background:rgba(255,190,60,.14); color:#ffd166; }
 .pill.gray { background:rgba(255,255,255,.07); color:#989b8c; }
 .pill.red { background:rgba(255,100,80,.13); color:#ff9285; }
 .quota { display:flex; align-items:center; gap:5px; }
@@ -694,6 +1013,47 @@ tr.disabled td { opacity:.62; }
 .setting-info span { width:90px; color:#777a69; }
 code { font-family:Consolas,monospace; color:#cfbf78; word-break:break-all; }
 .top-error { margin-top:14px; }
-@media(max-width:820px){ .admin-root{padding:15px;} .stats{grid-template-columns:repeat(2,1fr);} .device-grid{grid-template-columns:1fr;} .content{max-width:none;} .admin-account-grid{grid-template-columns:1fr;} }
+.system-loading { padding:26px 18px; color:#9da08c; font-size:13px; }
+.sys-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.sys-card { display:flex; flex-direction:column; min-width:0; padding:16px 18px; border:1px solid rgba(255,255,255,.09); border-radius:12px; background:rgba(29,30,24,.78); }
+.sys-card-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; color:#fff2bb; font-size:14px; font-weight:600; }
+.sys-big { margin-top:12px; color:#fff7e0; font-size:24px; font-weight:600; line-height:1.25; }
+.sys-big small { color:#8f927f; font-size:12px; font-weight:400; }
+.sys-meter { height:7px; margin-top:12px; overflow:hidden; border-radius:99px; background:rgba(255,255,255,.08); }
+.sys-meter i { display:block; height:100%; border-radius:inherit; background:#4cc38a; transition:width .25s ease; }
+.sys-meter i.warn { background:#ffbe4d; }
+.sys-meter i.hot { background:#ff7467; }
+.sys-meter.small { height:5px; margin-top:8px; }
+.sys-kv { display:grid; gap:7px; margin-top:13px; }
+.sys-kv>div { display:flex; align-items:baseline; justify-content:space-between; gap:10px; color:#8f927f; font-size:12px; }
+.sys-kv b { color:#dad6c3; font-weight:500; text-align:right; }
+.sys-foot { margin-top:auto; padding-top:12px; color:#7f826f; font-size:11px; line-height:1.5; }
+.sys-actions { display:flex; flex-wrap:wrap; gap:7px; margin-top:13px; }
+.sys-error { padding:13px 0; color:#ff9d90; font-size:12px; word-break:break-word; }
+.sys-block { margin-top:12px; padding:16px 18px; }
+.container-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-top:13px; }
+.container-card { padding:12px; border:1px solid rgba(255,255,255,.07); border-radius:10px; background:rgba(255,255,255,.025); }
+.container-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.container-head strong { color:#eae4c7; font-size:13px; }
+.container-head span { color:#f1c85a; font-size:12px; font-weight:600; }
+.container-meta { margin-top:7px; color:#8d907d; font-size:11px; line-height:1.5; word-break:break-word; }
+.sys-empty { padding:12px 0; color:#8d907d; }
+.sys-log-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:14px; }
+.sys-log-summary>div { min-width:0; padding:11px 12px; border:1px solid rgba(255,255,255,.07); border-radius:10px; background:rgba(255,255,255,.025); }
+.sys-log-summary span { display:block; color:#888b79; font-size:11px; }
+.sys-log-summary b { display:block; margin-top:5px; color:#f2e8b8; font-size:18px; font-weight:600; }
+.sys-log-summary em { display:block; margin-top:4px; color:#6f7262; font-size:10px; font-style:normal; word-break:break-all; }
+.log-clean-actions { align-items:center; margin-top:15px; padding-top:13px; border-top:1px solid rgba(255,255,255,.07); }
+.log-clean-actions label { display:flex; align-items:center; gap:7px; color:#bcb9a4; font-size:12px; white-space:nowrap; }
+.sys-number { width:84px; height:34px; padding:0 8px; font-size:13px; }
+.log-clean-actions .muted { flex:1; min-width:220px; line-height:1.55; }
+.btn.danger { border-color:rgba(255,120,100,.25); }
+.log-tools { gap:6px!important; flex-wrap:wrap; justify-content:flex-end; }
+.log-tools .input { flex:none; }
+.sys-select { width:190px; height:34px; padding:0 9px; font-size:12px; }
+.sys-select.narrow { width:126px; }
+.log-message { padding:12px 0 0; }
+.log-viewer { max-height:430px; margin:13px 0 0; padding:13px 14px; overflow:auto; border:1px solid rgba(255,255,255,.08); border-radius:9px; background:#0c0d0b; color:#cdd3bd; font:12px/1.65 Consolas,"Cascadia Mono",monospace; white-space:pre-wrap; word-break:break-word; }
+@media(max-width:820px){ .admin-root{padding:15px;} .stats{grid-template-columns:repeat(2,1fr);} .device-grid{grid-template-columns:1fr;} .content{max-width:none;} .admin-account-grid{grid-template-columns:1fr;} .sys-grid{grid-template-columns:1fr;} .container-grid{grid-template-columns:repeat(2,minmax(0,1fr));} .sys-log-summary{grid-template-columns:1fr;} }
 @media(max-width:520px){ .center-card{padding:20px;margin-top:4vh;} .stats{gap:8px;} .stat{padding:12px;} .stat strong{font-size:23px;} .setting-row{align-items:flex-start;flex-direction:column;} .filters{flex-direction:column;} .filters .input{width:100%;} .topbar{align-items:flex-start;flex-direction:column;} }
 </style>

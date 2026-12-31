@@ -1,4 +1,4 @@
-# DeskControl v1.2.1
+# DeskControl v1.2.2
 
 DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控端和主控端，Android 可以作为主控端，也可以在 Android 10+ 手机上手动开启“被控模式”。每个服务器实例拥有完全独立的用户、设备和服务器身份，不预置公共服务器。
 
@@ -6,9 +6,26 @@ DeskControl 是一套自托管的远程桌面系统：Windows 可以作为被控
 
 前往 [GitHub Releases](https://github.com/2436136932/deskcontrol/releases/latest) 获取：
 
-- `DeskControl-1.2.1-portable.exe`：Windows 便携版，可互控、可被控。
-- `DeskControl-1.2.1-android.apk`：Android 控制端，并包含 Android 被控模式。
-- `DeskControl-Server-1.2.0-linux-x64.tar.gz`：全新 Linux 云服务器一键部署包。
+- `DeskControl-1.2.2-portable.exe`：Windows 便携版，可互控、可被控。
+- `DeskControl-1.2.2-android.apk`：Android 控制端，并包含 Android 被控模式。
+- `DeskControl-Server-1.2.2-linux-x64.tar.gz`：全新 Linux 云服务器一键部署包。
+
+## v1.2.2 参考图样式虚拟鼠标与远程画面二指缩放
+
+- 手机端虚拟鼠标还原为半透明白色鼠标外形（144×200）：中间绿色竖向滚轮带上/下三角，下方为 2 排 × 4 列共 8 个半透明灰点。
+- 滚轮左侧区域为左键，右侧区域为右键；左键短按单击、双击触发双击，按住并拖动就是正常的鼠标左键拖动。
+- 按住下方 8 点区域拖动时，只同步移动悬浮鼠标和远端光标，不按任何鼠标键；悬浮鼠标可拖到屏幕任意位置，包括覆盖右侧栏。
+- 滚轮点按滚动一格，长按连续滚动，松手停止。
+- 远程屏幕支持手机端二指捏合缩放：1×为原始大小，最大 3×，松手保持倍率，捏回 1×复位。放大后单指拖动平移画面、轻点左键、长按右键；移动远端光标使用悬浮鼠标。
+- 电脑端远程画面不应用该缩放；服务端无需更新。
+
+### Web 管理台新增内存管理
+
+- 管理员 Web 端新增“内存管理”页签，可查看服务器内存、Swap、负载、后端 Node 进程 RSS/Heap、Docker 容器内存、Redis 与 MySQL 占用、systemd 日志和业务日志体积。
+- Redis 支持 `MEMORY PURGE` 释放空闲内存碎片，以及清理限流、在线状态等临时键（不影响账号、会话、登录失败计数）。
+- MySQL 支持清理过期/撤销会话与 `OPTIMIZE TABLE` 整理表碎片，并显示连接数、运行线程、Buffer Pool、会话数量和数据表大小。
+- 日志页可查看后端 journald、Caddy 访问日志及 coturn/MySQL/Redis 容器最近日志；系统日志可按保留上限（16–2048 MB）轮转清理。
+- 本版本服务端需更新到 v1.2.2 才具备内存管理接口。
 
 ## v1.2.1 紧凑透明虚拟鼠标
 
@@ -128,7 +145,7 @@ APK 包含两部分能力：
 3. 保持手机解锁并让前台服务运行。系统会持续显示“正在共享屏幕”通知。
 4. 可在应用内随时“停止共享”；应用进程结束或手机重启后需重新手动开启，不提供 Android 开机自启。
 
-Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输仍未包含于 v1.2.1。
+Android 被控端使用官方 `MediaProjection` 采集屏幕和 `AccessibilityService` 分发手势/文本，不要求 Root。银行等 `FLAG_SECURE` 页面可能黑屏，系统安全弹窗和锁屏密码界面可能受限。支持查看屏幕、点击、滑动、长按、双击、右键长按、滚动、系统返回/主页、退格/回车以及远程文字输入。声音和文件传输仍未包含于 v1.2.2。
 
 Android 控制端在远程画面下方提供“发送文字/退格/回车”输入条，用于向 Android 或 Windows 被控端发送 Unicode 文本。
 
@@ -137,8 +154,8 @@ Android 控制端在远程画面下方提供“发送文字/退格/回车”输�
 推荐 Ubuntu/Debian 等常见 x86_64 Linux，脚本会在缺少 Docker 时安装 Docker 与 Compose 插件，并构建隔离的 MySQL、Redis、后端、Caddy 和 Coturn 容器。
 
 ```bash
-tar -xzf DeskControl-Server-1.2.0-linux-x64.tar.gz
-cd DeskControl-Server-v1.2.0/deploy/linux
+tar -xzf DeskControl-Server-1.2.2-linux-x64.tar.gz
+cd DeskControl-Server-v1.2.2/deploy/linux
 
 # 推荐：有公网域名时自动签发 HTTPS
 sudo bash install.sh --domain desk.example.com --email admin@example.com --name "我的 DeskControl"
