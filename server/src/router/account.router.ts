@@ -5,6 +5,7 @@ import accountController from '@/controller/account.controller';
 const router = new Router({ prefix: '/dc' });
 
 router.get('/server/info', accountController.serverInfo);
+router.post('/turn/credentials', accountController.turnCredentials);
 router.post('/auth/register', accountController.register);
 router.post('/auth/login', accountController.login);
 router.post('/auth/logout', accountController.logout);

@@ -603,6 +603,36 @@ class AccountController {
     successHandler({ ctx, data: await svc.updateTempConfig(uuid, hostToken, ctx.request.body || {}) });
     await next();
   };
+
+  /** 鉴权后下发短时 TURN 凭据：账号 Bearer、本机 hostToken、设备 uuid+临时密码三选一。 */
+  turnCredentials = async (ctx: ParameterizedContext, next) => {
+    const ip = clientIp(ctx);
+    const limit = Math.max(1, Number(process.env.DC_TURN_RATE_LIMIT || 120));
+    await svc.consumeRateLimit(`turn_credentials:${ip}`, limit, 60);
+    const token = bearer(ctx);
+    const body = ctx.request.body && typeof ctx.request.body === 'object' ? ctx.request.body : {};
+    const hostToken = String(ctx.request.headers['x-deskcontrol-host'] || '');
+    let subject = '';
+    if (token) {
+      const user: any = await svc.userSessionByToken(token);
+      if (!user) throw new CustomError('登录已过期，请重新登录', 401, 401);
+      if (Number(user.status) !== 1) throw new CustomError('账号已停用，请联系管理员', 403, 403);
+      if (Number(user.must_change_password) === 1) throw new CustomError('首次登录请先修改密码', 403, 40301);
+      subject = `u${user.user_id}`;
+    } else if (hostToken && body.uuid) {
+      const row = await svc.requireDeviceHost(String(body.uuid).trim(), hostToken);
+      if (Number(row.status) !== 1) throw new CustomError('这台设备已被管理员停用', 403, 403);
+      subject = `d${row.uuid}`;
+    } else if (body.uuid && body.password) {
+      const row = await svc.verifyTempCredential(String(body.uuid).trim(), String(body.password), ip);
+      if (!row) throw new CustomError('设备身份或临时密码错误', 401, 401);
+      subject = `d${row.uuid}`;
+    } else {
+      throw new CustomError('请先登录账号或提供设备身份', 401, 401);
+    }
+    successHandler({ ctx, data: await svc.issueTurnCredentials(subject) });
+    await next();
+  };
 }
 
 export default new AccountController();

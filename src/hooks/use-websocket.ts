@@ -330,12 +330,15 @@ export const useWebsocket = () => {
     // 收到srsCandidate
     ws.socketIo.on(
       WsMsgTypeEnum.srsCandidate,
-      (data: WsCandidateType['data']) => {
+      async (data: WsCandidateType['data']) => {
         console.log('收到srsCandidate', data);
         if (data.receiver === mySocketId.value) {
           console.warn('是发给我的srsCandidate');
-          const rtc = networkStore.rtcMap.get(data.sender);
-          rtc?.addIceCandidate(data.candidate);
+          const rtcEntry = networkStore.rtcMap.get(data.sender);
+          if (rtcEntry) {
+            const rtc = await rtcEntry.waitReady();
+            rtc.addIceCandidate(data.candidate);
+          }
         } else {
           console.error('不是发给我的srsCandidate');
         }
@@ -366,6 +369,7 @@ export const useWebsocket = () => {
               videoEl: createNullVideo(),
               deskUserUuid: deskUserUuid.value,
               remoteDeskUserUuid: remoteDeskUserUuid.value,
+              deskUserPassword: deskUserPassword.value,
             });
             await webRtcRemoteDesk.sendAnswer({
               sender: mySocketId.value,
@@ -506,8 +510,9 @@ export const useWebsocket = () => {
         console.log('收到nativeWebRtcAnswer', data);
         if (data.receiver === mySocketId.value) {
           console.warn('是发给我的nativeWebRtcAnswer');
-          const rtc = networkStore.rtcMap.get(data.sender);
-          if (rtc) {
+          const rtcEntry = networkStore.rtcMap.get(data.sender);
+          if (rtcEntry) {
+            const rtc = await rtcEntry.waitReady();
             await rtc.setRemoteDescription(data.sdp);
           }
         } else {
@@ -519,12 +524,15 @@ export const useWebsocket = () => {
     // 收到nativeWebRtcCandidate
     ws.socketIo.on(
       WsMsgTypeEnum.nativeWebRtcCandidate,
-      (data: WsCandidateType['data']) => {
+      async (data: WsCandidateType['data']) => {
         console.log('收到nativeWebRtcCandidate', data);
         if (data.receiver === mySocketId.value) {
           console.warn('是发给我的nativeWebRtcCandidate');
-          const rtc = networkStore.rtcMap.get(data.sender);
-          rtc?.addIceCandidate(data.candidate);
+          const rtcEntry = networkStore.rtcMap.get(data.sender);
+          if (rtcEntry) {
+            const rtc = await rtcEntry.waitReady();
+            rtc.addIceCandidate(data.candidate);
+          }
         } else {
           console.error('不是发给我的nativeWebRtcCandidate');
         }

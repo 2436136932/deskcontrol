@@ -21,7 +21,7 @@ export const connectWebSocket = (server) => {
     console.log(chalkWARN('当前是beta环境，不初始化websocket'));
     return;
   }
-  const io = new Server(server, { maxHttpBufferSize: 100 * 1024 * 1024 });
+  const io = new Server(server, { maxHttpBufferSize: 1024 * 1024 });
   wsSocket.io = io;
   console.log(chalkSUCCESS('初始化websocket成功！'));
 
@@ -31,7 +31,10 @@ export const connectWebSocket = (server) => {
       socket.on(event, (payload: any) => {
         const data = payload?.data || {};
         const roomId = data.roomId || data.live_room_id;
-        if (roomId) socket.to(`${roomId}`).emit(event, data);
+        if (!roomId) return;
+        // 只有通过 billdDeskJoin 校验并进入该房间的连接才允许向房间内其他成员转发信令。
+        if (!socket.rooms.has(`${roomId}`)) return;
+        socket.to(`${roomId}`).emit(event, data);
       });
     };
     ['nativeWebRtcOffer', 'nativeWebRtcAnswer', 'nativeWebRtcCandidate', 'billdDeskOffer', 'billdDeskAnswer', 'billdDeskCandidate', 'billdDeskBehavior'].forEach(relay);

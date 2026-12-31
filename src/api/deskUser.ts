@@ -17,6 +17,7 @@ export interface DeskUserIdentityPayload {
   installationId?: string;
   uuid?: string;
   hostToken?: string;
+  password?: string;
 }
 
 export interface DeskUserIdentity extends IDeskUser {

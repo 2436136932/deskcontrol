@@ -8,21 +8,87 @@ export function evaluateLoginFailure(count: number, maxAttempts: number, lockMin
   return { locked: false, remaining: attempts - total, lockSeconds: 0 };
 }
 
-/** coturn use-auth-secret: username = <expires>:<nonce>, credential = base64(HMAC-SHA1(secret, username)). */
-export function createTurnCredential(options: { secret: string; ttlSeconds: number; nowSeconds?: number; nonce?: string }) {
-  const ttl = Math.max(60, Math.min(86400, Math.floor(Number(options.ttlSeconds) || 3600)));
+/**
+ * coturn use-auth-secret：username = <expires>:<subject>，
+ * credential = base64(HMAC-SHA1(secret, username))。
+ * subject 固定为 u<用户ID> 或 d<设备UUID>，让 coturn user-quota 绑定到主体。
+ */
+export function createTurnCredential(options: {
+  secret: string;
+  ttlSeconds: number;
+  subject: string;
+  nowSeconds?: number;
+}) {
+  const ttl = Math.max(60, Math.min(86400, Math.floor(Number(options.ttlSeconds) || 900)));
   const now = options.nowSeconds ?? Math.floor(Date.now() / 1000);
-  const nonce = options.nonce || crypto.randomBytes(6).toString('hex');
   const expires = now + ttl;
-  const username = `${expires}:${nonce}`;
+  const subject = String(options.subject || '').trim();
+  if (!subject) throw new Error('TURN 凭据缺少主体标识');
+  const username = `${expires}:${subject}`;
   const credential = crypto.createHmac('sha1', options.secret).update(username).digest('base64');
   return { username, credential, expires, ttl };
 }
 
-export function buildTurnIceServers(urls: string[], staticSecret: string, ttlSeconds: number, nowSeconds?: number) {
-  if (!urls.length || !staticSecret) return [];
-  const generated = createTurnCredential({ secret: staticSecret, ttlSeconds, nowSeconds });
+export function buildTurnIceServers(
+  urls: string[],
+  staticSecret: string,
+  ttlSeconds: number,
+  subject: string,
+  nowSeconds?: number
+) {
+  if (!urls.length || !staticSecret || !subject) return [];
+  const generated = createTurnCredential({ secret: staticSecret, ttlSeconds, subject, nowSeconds });
   return [{ urls, username: generated.username, credential: generated.credential }];
+}
+
+/** 临时密码只落库带服务端 pepper 的 HMAC-SHA256，数据库泄露无法离线反推 8 位密码。 */
+export function hashTempPassword(pepper: string, uuid: string, password: string) {
+  return crypto.createHmac('sha256', pepper).update(`${uuid}:${password}`).digest('hex');
+}
+
+export function matchesTempPasswordHash(pepper: string, uuid: string, password: string, storedHash: string) {
+  const expected = String(storedHash || '');
+  if (!expected) return false;
+  const actual = Buffer.from(hashTempPassword(pepper, uuid, password), 'hex');
+  const target = Buffer.from(expected, 'hex');
+  return actual.length === target.length && crypto.timingSafeEqual(actual, target);
+}
+
+/** 自有设备登录后免临时密码连接用的短时票据，不落库、不可当长期密码使用。 */
+export function createConnectTicket(options: {
+  secret: string;
+  uuid: string;
+  ttlSeconds: number;
+  nowSeconds?: number;
+}) {
+  const ttl = Math.max(30, Math.min(3600, Math.floor(Number(options.ttlSeconds) || 300)));
+  const now = options.nowSeconds ?? Math.floor(Date.now() / 1000);
+  const expires = now + ttl;
+  const signature = crypto
+    .createHmac('sha256', options.secret)
+    .update(`connect:${options.uuid}:${expires}`)
+    .digest('base64url');
+  return `dc1.${expires}.${signature}`;
+}
+
+export function verifyConnectTicket(options: {
+  secret: string;
+  uuid: string;
+  ticket: string;
+  nowSeconds?: number;
+}) {
+  const parts = String(options.ticket || '').split('.');
+  if (parts.length !== 3 || parts[0] !== 'dc1') return false;
+  const expires = Number(parts[1]);
+  const now = options.nowSeconds ?? Math.floor(Date.now() / 1000);
+  if (!Number.isInteger(expires) || expires <= now) return false;
+  const expected = crypto
+    .createHmac('sha256', options.secret)
+    .update(`connect:${options.uuid}:${expires}`)
+    .digest('base64url');
+  const actual = Buffer.from(parts[2]);
+  const target = Buffer.from(expected);
+  return actual.length === target.length && crypto.timingSafeEqual(actual, target);
 }
 
 export function isDeviceQuotaExceeded(currentCount: number, deviceLimit: number) {

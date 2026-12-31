@@ -68,8 +68,9 @@ export const useWebRtcManyToManyMeeting = () => {
       try {
         const ws = networkStore.wsMap.get(roomId.value);
         if (!ws) return;
-        const rtc = networkStore.rtcMap.get(receiver);
-        if (rtc) {
+        const rtcEntry = networkStore.rtcMap.get(receiver);
+        if (rtcEntry) {
+          const rtc = await rtcEntry.waitReady();
           meetingMyStream.value?.getTracks().forEach((track) => {
             if (meetingMyStream.value) {
               console.log(
@@ -124,8 +125,9 @@ export const useWebRtcManyToManyMeeting = () => {
       try {
         const ws = networkStore.wsMap.get(roomId.value);
         if (!ws) return;
-        const rtc = networkStore.rtcMap.get(receiver);
-        if (rtc) {
+        const rtcEntry = networkStore.rtcMap.get(receiver);
+        if (rtcEntry) {
+          const rtc = await rtcEntry.waitReady();
           await rtc.setRemoteDescription(sdp);
           meetingAnchorStream.value?.getTracks().forEach((track) => {
             if (meetingAnchorStream.value) {

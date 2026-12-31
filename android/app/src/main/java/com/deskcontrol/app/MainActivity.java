@@ -66,7 +66,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_MEDIA_PROJECTION = 41011;
     private static final int REQUEST_NOTIFICATION_PERMISSION = 41012;
     private WebView webView;
-    private String appVersion = "1.2.9";
+    private String appVersion = "1.3.0";
     private boolean pendingCaptureRequest = false;
     private static final String UPDATE_PREFS = "deskcontrol_update";
     private static final String UPDATE_ID_KEY = "download_id";
@@ -190,10 +190,16 @@ public class MainActivity extends Activity {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
-            if ("https".equals(uri.getScheme())) {
+            String scheme = uri.getScheme();
+            // 本地资产、content、about、javascript 一律留在 WebView 内处理；
+            // 仅 http/https 交给系统浏览器/应用，避免 file:// 触发 FileUriExposedException。
+            if ("file".equals(scheme) || "content".equals(scheme) || "about".equals(scheme) || "javascript".equals(scheme)) {
                 return false;
             }
-            openExternal(uri);
+            if ("https".equals(scheme) || "http".equals(scheme)) {
+                openExternal(uri);
+                return true;
+            }
             return true;
         }
 
@@ -205,12 +211,15 @@ public class MainActivity extends Activity {
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
             if (request.isForMainFrame()) {
+                String desc = error != null ? String.valueOf(error.getDescription()) : "";
+                int code = error != null ? error.getErrorCode() : 0;
+                System.err.println("DeskControl WebView main-frame error code=" + code + " desc=" + desc + " url=" + request.getUrl());
                 String html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
                         + "<style>body{font-family:sans-serif;background:#111827;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center}"
                         + "button{margin-top:24px;padding:12px 28px;border:0;border-radius:8px;background:#FFD54A;color:#111827;font-size:16px;font-weight:700}</style></head>"
                         + "<body><div><h2>暂时无法连接 DeskControl</h2><p>请检查手机网络后重试</p>"
-                        + "<button onclick='location.href=\"" + START_URL + "\"'>重新连接</button></div></body></html>";
-                view.loadDataWithBaseURL(null, html, "text/html", "utf-8", START_URL);
+                        + "<button onclick='DeskControlApp.reloadApp()'>重新连接</button></div></body></html>";
+                view.loadDataWithBaseURL(START_URL, html, "text/html", "utf-8", START_URL);
             }
         }
     }
@@ -275,6 +284,13 @@ public class MainActivity extends Activity {
                 mainHandler.post(() -> MainActivity.this.openExternal(uri));
             } catch (Exception ignored) {
             }
+        }
+
+        @JavascriptInterface
+        public void reloadApp() {
+            mainHandler.post(() -> {
+                if (webView != null) webView.loadUrl(START_URL);
+            });
         }
 
         @JavascriptInterface
@@ -814,10 +830,14 @@ public class MainActivity extends Activity {
     }
 
     private void openExternal(Uri uri) {
+        String scheme = uri != null ? uri.getScheme() : null;
+        if (!"https".equals(scheme) && !"http".equals(scheme)) return;
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, uri));
         } catch (ActivityNotFoundException error) {
             Toast.makeText(this, "未找到可打开该链接的应用", Toast.LENGTH_SHORT).show();
+        } catch (Exception error) {
+            Toast.makeText(this, "无法打开该链接", Toast.LENGTH_SHORT).show();
         }
     }
 

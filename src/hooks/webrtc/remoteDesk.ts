@@ -36,6 +36,8 @@ export const useWebRtcRemoteDesk = () => {
       videoEl: HTMLVideoElement;
       deskUserUuid: string;
       remoteDeskUserUuid: string;
+      deskUserPassword?: string;
+      hostToken?: string;
     }) => {
       console.log({
         maxBitrate: currentMaxBitrate.value,
@@ -53,6 +55,8 @@ export const useWebRtcRemoteDesk = () => {
         receiver: data.receiver,
         deskUserUuid: data.deskUserUuid,
         remoteDeskUserUuid: data.remoteDeskUserUuid,
+        deskUserPassword: data.deskUserPassword,
+        hostToken: data.hostToken,
       });
     },
     /**
@@ -72,8 +76,10 @@ export const useWebRtcRemoteDesk = () => {
       try {
         const ws = networkStore.wsMap.get(roomId.value);
         if (!ws) return false;
-        const rtc = networkStore.rtcMap.get(receiver);
-        if (rtc) {
+        const rtcEntry = networkStore.rtcMap.get(receiver);
+        if (rtcEntry) {
+          // 等待异步获取 TURN 凭据并创建对等连接完成，再添加轨道/发起协商。
+          const rtc = await rtcEntry.waitReady();
           anchorStream.value?.getTracks().forEach((track) => {
             if (anchorStream.value) {
               console.log('remoteDesk的sendOffer插入track', track.kind, track);
@@ -128,8 +134,9 @@ export const useWebRtcRemoteDesk = () => {
       try {
         const ws = networkStore.wsMap.get(roomId.value);
         if (!ws) return;
-        const rtc = networkStore.rtcMap.get(receiver);
-        if (rtc) {
+        const rtcEntry = networkStore.rtcMap.get(receiver);
+        if (rtcEntry) {
+          const rtc = await rtcEntry.waitReady();
           await rtc.setRemoteDescription(sdp);
           userStream.value?.getTracks().forEach((track) => {
             if (userStream.value) {

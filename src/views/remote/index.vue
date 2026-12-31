@@ -837,6 +837,7 @@ async function initDeskUser() {
       installationId,
       uuid: cacheStore.deskUserUuid || undefined,
       hostToken: cacheStore.deviceHostToken || undefined,
+      password: cacheStore.deskUserPassword || undefined,
     });
     if (created.code === 200 && created.data?.uuid) {
       applyIdentityFromResponse(created.data);
@@ -1021,6 +1022,8 @@ async function handleRTC(receiver) {
       videoEl: createNullVideo(),
       deskUserUuid: cacheStore.deskUserUuid,
       remoteDeskUserUuid: cacheStore.remoteDeskUserUuid,
+      deskUserPassword: cacheStore.deskUserPassword,
+      hostToken: cacheStore.deviceHostToken,
     });
     const sent = await webRtcRemoteDesk.sendOffer({
       sender: mySocketId.value,

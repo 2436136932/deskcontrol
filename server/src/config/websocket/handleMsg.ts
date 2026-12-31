@@ -2,7 +2,6 @@ import { Server, Socket } from 'socket.io';
 
 import { REDIS_PREFIX } from '@/constant';
 import redisController from '@/controller/redis.controller';
-import deskUserModel from '@/model/deskUser.model';
 import accountService from '@/service/account.service';
 import { WsBilldDeskStartRemote } from '@/types/websocket';
 import { chalkWARN } from '@/utils/chalkTip';
@@ -23,6 +22,9 @@ export async function handleWsBilldDeskJoin(args: { socket: Socket; roomId: stri
   if (await accountService.isDeviceBlocked(data.data.deskUserUuid)) return;
   const joinedIdentity = await loginDeskUser(data.data.deskUserUuid, data.data.deskUserPassword, getSocketRealIp(socket));
   if (!joinedIdentity) return;
+  socket.data.deskUserUuid = String(data.data.deskUserUuid);
+  socket.data.deskUserVerifiedAt = Date.now();
+  socket.data.deskUserDbCheckedAt = Date.now();
   socket.join(roomId);
   console.log(chalkWARN(`${socket.id}进入房间号:${roomId}`));
   const isHostWindow =
@@ -34,7 +36,6 @@ export async function handleWsBilldDeskJoin(args: { socket: Socket; roomId: stri
   const value = {
     socket_id: socket.id,
     deskUserUuid: data.data.deskUserUuid,
-    deskUserPassword: data.data.deskUserPassword,
   };
   await redisController.setExVal({ prefix: REDIS_PREFIX.deskUserUuid, exp: 10, value, key: data.data.deskUserUuid, client_ip: getSocketRealIp(socket) });
   await redisController.setExVal({ prefix: REDIS_PREFIX.deskUserSocketId, exp: 10, value: { socket_id: socket.id, deskUserUuid: data.data.deskUserUuid }, key: socket.id, client_ip: getSocketRealIp(socket) });
@@ -50,13 +51,23 @@ export async function handleWsBilldDeskUpdateUser(args: { socket: Socket; data: 
     ) return;
     const uuid = data.data?.deskUserUuid;
     if (!uuid) return;
-    if (await accountService.isDeviceBlocked(uuid)) return;
-    const deskUser: any = await deskUserModel.findOne({ where: { uuid } });
-    if (!deskUser || deskUser.status !== 1 || deskUser.password !== data.data.deskUserPassword) {
-      await redisController.del({ prefix: REDIS_PREFIX.deskUserUuid, key: uuid });
-      return;
+    // 只认通过 billdDeskJoin 校验过的连接，避免未认证 socket 伪造任意设备的在线状态。
+    if (socket.data?.deskUserUuid !== uuid) return;
+    const now = Date.now();
+    // 心跳每 2 秒一次，数据库回查节流到每 60 秒一次。
+    if (now - Number(socket.data.deskUserDbCheckedAt || 0) >= 60000) {
+      socket.data.deskUserDbCheckedAt = now;
+      if (await accountService.isDeviceBlocked(uuid)) {
+        await redisController.del({ prefix: REDIS_PREFIX.deskUserUuid, key: uuid });
+        return;
+      }
+      const state = await accountService.getDeviceAuthState(uuid);
+      if (!state || Number(state.status) !== 1) {
+        await redisController.del({ prefix: REDIS_PREFIX.deskUserUuid, key: uuid });
+        return;
+      }
     }
-    await redisController.setExVal({ prefix: REDIS_PREFIX.deskUserUuid, exp: 10, value: { socket_id: socket.id, deskUserUuid: uuid, deskUserPassword: data.data.deskUserPassword }, key: uuid, client_ip: getSocketRealIp(socket) });
+    await redisController.setExVal({ prefix: REDIS_PREFIX.deskUserUuid, exp: 10, value: { socket_id: socket.id, deskUserUuid: uuid }, key: uuid, client_ip: getSocketRealIp(socket) });
     await redisController.setExVal({ prefix: REDIS_PREFIX.deskUserSocketId, exp: 10, value: { socket_id: socket.id, deskUserUuid: uuid }, key: socket.id, client_ip: getSocketRealIp(socket) });
   } catch (error) {
     console.log(error);

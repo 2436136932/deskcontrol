@@ -61,8 +61,9 @@ export const useWebRtcLive = () => {
       try {
         const ws = networkStore.wsMap.get(roomId.value);
         if (!ws) return;
-        const rtc = networkStore.rtcMap.get(receiver);
-        if (rtc) {
+        const rtcEntry = networkStore.rtcMap.get(receiver);
+        if (rtcEntry) {
+          const rtc = await rtcEntry.waitReady();
           canvasVideoStream.value?.getTracks().forEach((track) => {
             if (canvasVideoStream.value) {
               console.log(
@@ -117,8 +118,9 @@ export const useWebRtcLive = () => {
       try {
         const ws = networkStore.wsMap.get(roomId.value);
         if (!ws) return;
-        const rtc = networkStore.rtcMap.get(receiver);
-        if (rtc) {
+        const rtcEntry = networkStore.rtcMap.get(receiver);
+        if (rtcEntry) {
+          const rtc = await rtcEntry.waitReady();
           await rtc.setRemoteDescription(sdp);
           const answerSdp = await rtc.createAnswer();
           if (!answerSdp) {

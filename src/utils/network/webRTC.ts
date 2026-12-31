@@ -1,14 +1,15 @@
 import { getRandomString } from 'billd-utils';
 
-import { COTURN_CREDENTIAL, COTURN_URL, COTURN_USERNAME } from '@/constant';
 import { LiveLineEnum, MediaTypeEnum } from '@/interface';
-import { useAccountStore } from '@/store/account';
 import { AppRootState, useAppStore } from '@/store/app';
 import { useNetworkStore } from '@/store/network';
-import { usePiniaCacheStore } from '@/store/cache';
 import { WsCandidateType, WsMsgTypeEnum } from '@/types/websocket';
+import {
+  getTurnIceServers,
+  staticIceServers,
+  TurnAuth,
+} from '@/utils/turnCredentials';
 
-import { getCoturnUrl } from '../localStorage/app';
 
 export class WebRTCClass {
   roomId = '';
@@ -43,6 +44,13 @@ export class WebRTCClass {
 
   loopGetStatsTimer: any = null;
 
+  /** 异步获取 TURN 凭据并创建对等连接，调用方通过 waitReady() 等待就绪 */
+  readyPromise: Promise<void>;
+
+  turnAuth: TurnAuth = {};
+
+  closed = false;
+
   constructor(data: {
     roomId: string;
     videoEl: HTMLVideoElement;
@@ -54,6 +62,9 @@ export class WebRTCClass {
     receiver: string;
     deskUserUuid?: string;
     remoteDeskUserUuid?: string;
+    deskUserPassword?: string;
+    hostToken?: string;
+    turnAuth?: TurnAuth;
     localStream?: MediaStream;
   }) {
     this.roomId = data.roomId;
@@ -74,9 +85,36 @@ export class WebRTCClass {
       this.maxFramerate = data.maxFramerate;
     }
     this.isSRS = data.isSRS;
+    this.turnAuth = data.turnAuth || {
+      uuid: this.deskUserUuid,
+      password: data.deskUserPassword,
+      hostToken: data.hostToken,
+    };
     console.warn('new webrtc参数:', data);
-    this.createPeerConnection();
+    // 先同步登记实例，保证 newWebRtc 返回后 sendOffer/sendAnswer 能取到；
+    // 对等连接在异步取到短时 TURN 凭据后创建。
+    this.readyPromise = this.setupPeerConnection();
+    this.update();
   }
+
+  setupPeerConnection = async () => {
+    let iceServers: any[] = [];
+    if (!this.isSRS) {
+      try {
+        iceServers = await getTurnIceServers(this.turnAuth);
+      } catch (error) {
+        iceServers = staticIceServers();
+      }
+    }
+    if (this.closed) return;
+    this.createPeerConnection(iceServers);
+  };
+
+  /** 等待对等连接创建完成并返回原实例（rtcMap 中保存的是展开后的副本）。 */
+  waitReady = async () => {
+    await this.readyPromise;
+    return this;
+  };
 
   loopGetStats = () => {
     this.loopGetStatsTimer = setInterval(async () => {
@@ -550,36 +588,14 @@ export class WebRTCClass {
   };
 
   /** 创建对等连接 */
-  createPeerConnection = () => {
+  createPeerConnection = (iceServers: any[] = []) => {
+    if (this.closed) return;
     if (!window.RTCPeerConnection) {
       console.error('当前环境不支持RTCPeerConnection！');
       alert('当前环境不支持RTCPeerConnection！');
       return;
     }
     if (!this.peerConnection) {
-      const turnUrl = getCoturnUrl() || COTURN_URL;
-      const cacheStore = usePiniaCacheStore();
-      const accountStore = useAccountStore();
-      // 当前激活服务器的 TURN 配置优先，cacheStore 作为同步后的回退。
-      const accountIce = accountStore.active?.iceServers;
-      const dynamicIce =
-        Array.isArray(accountIce) && accountIce.length
-          ? accountIce
-          : Array.isArray(cacheStore.iceServers)
-            ? cacheStore.iceServers
-            : [];
-      const iceServers =
-        this.isSRS || (!dynamicIce.length && !turnUrl)
-          ? []
-          : dynamicIce.length
-            ? dynamicIce
-            : [
-                {
-                  urls: turnUrl,
-                  username: COTURN_USERNAME,
-                  credential: COTURN_CREDENTIAL,
-                },
-              ];
       this.peerConnection = new RTCPeerConnection({
         iceServers,
       });
@@ -619,6 +635,7 @@ export class WebRTCClass {
   /** 手动关闭webrtc连接 */
   close = () => {
     try {
+      this.closed = true;
       console.warn(
         '手动关闭webrtc连接',
         JSON.stringify({ sender: this.sender, receiver: this.receiver })

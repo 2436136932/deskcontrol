@@ -65,8 +65,9 @@ export const useWebRtcSrs = () => {
       try {
         const ws = networkStore.wsMap.get(roomId.value);
         if (!ws) return;
-        const rtc = networkStore.rtcMap.get(receiver);
-        if (rtc) {
+        const rtcEntry = networkStore.rtcMap.get(receiver);
+        if (rtcEntry) {
+          const rtc = await rtcEntry.waitReady();
           canvasVideoStream.value?.getTracks().forEach((track) => {
             if (canvasVideoStream.value) {
               console.log(

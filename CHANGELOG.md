@@ -1,5 +1,34 @@
 # Changelog
 
+## v1.3.0 - 2026-12-31
+
+### TURN 动态凭据与内存、安全加固
+
+- 服务端 `/dc/server/info` 不再下发内嵌静态密码的 `iceServers`（返回空数组），避免静态 TURN 凭据随公开接口扩散。
+- 新增 `POST /dc/turn/credentials`：支持账号 Bearer Token、`X-DeskControl-Host` 本机管理凭据、设备 `uuid + 临时密码` 三种鉴权方式；按 `DC_TURN_TTL`（默认建议 900 秒，现网已设 900）签发短时 HMAC 凭据，带按 IP 限流（`DC_TURN_RATE_LIMIT`，默认 120 次/60 秒）。TURN 共享密钥仅由服务端从环境变量 `DC_TURN_STATIC_SECRET` 读取，不通过接口下发。
+- 客户端 WebRTC 创建改为异步就绪（`waitReady()`）：先通过 `/dc/turn/credentials` 拉取短时 TURN 凭据，再构造 `RTCPeerConnection`；拉取失败时回退到本地配置的 TURN 地址或空 ICE 列表。远控、会议、SRS 推流与原生 WebRTC offer/answer/candidate 处理均适配异步 RTC 实例，ICE 候选在实例就绪后再注入。`rtcMap` 改为保存带 `waitReady()` 的句柄。设备身份初始化把本机已保存的临时密码一并提交，减少重复轮换。
+
+### 临时密码哈希化
+
+- 临时密码不再以明文长期落库：`desk_user` 新增 `temp_password_hash CHAR(64)`，使用 HMAC-SHA256 + 服务端 Pepper（环境变量 `DC_TEMP_PASSWORD_PEPPER`）哈希存储；校验命中旧明文 `password` 时自动迁移为哈希并清空明文列，历史数据懒迁移、无需手工 SQL。
+- 为满足管理端/本机“查看当前临时密码”的需求，对已知哈希的当前密码做带 TTL 的内存缓存（按进程内存存放，重启后未知密码自动轮换生成新密码）；`POST /desk_user/create` 幂等返回设备身份时同时带回当前临时密码，`temp/status`、`temp/config` 同步返回明文与轮换信息。修改密码/刷新密码统一写哈希并更新缓存。
+
+### 服务端与信令安全加固
+
+- WebSocket 信令转发校验房间成员资格：只有已加入对应 `roomId` 房间的 socket 才允许向房间内其他连接转发 `nativeWebRtc*`、`billdDesk*` 信令；Socket.IO `maxHttpBufferSize` 由 100MB 收紧到 1MB。
+- Sequelize 连接池 `max` 由 5 调整为 10。
+- 新增/扩充 `server/test/security.test.ts` 覆盖临时密码哈希、轮换与校验逻辑。
+
+### Android 修复
+
+- 修复 Android WebView 在主页面加载失败时“重新连接”按钮触发 `location.href=file://...`（`START_URL` 为本地 file 路径）导致跳转异常的问题：改为调用原生桥接 `DeskControlApp.reloadApp()` 重新加载应用入口地址；`loadDataWithBaseURL` 基准地址改为应用 URL。
+- `shouldOverrideUrlLoading` 仅放行 `http/https` 外链到系统浏览器，`file/content/about/javascript` 留在 WebView 内处理；`openExternal` 只处理 `http/https` 并捕获非 ActivityNotFound 异常，避免 `FileUriExposedException`。
+
+### 版本
+
+- Android versionCode 24 / versionName 1.3.0；Windows 客户端、Web 管理台与服务端同步为 1.3.0。
+
+
 ## v1.2.9 - 2026-12-31
 
 ### 设备身份稳定化与重复记录清理

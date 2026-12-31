@@ -5,7 +5,17 @@ import sequelize from '@/config/mysql';
 import { redisClient } from '@/config/redis';
 import { REDIS_PREFIX_ENV } from '@/constant';
 import { CustomError } from '@/model/customError.model';
-import { buildTurnIceServers, evaluateLoginFailure, isDeviceQuotaExceeded, isTempPasswordDue } from '@/utils/security';
+import { JWT_SECRET } from '@/secret/secret';
+import {
+  buildTurnIceServers,
+  createConnectTicket,
+  evaluateLoginFailure,
+  hashTempPassword,
+  isDeviceQuotaExceeded,
+  isTempPasswordDue,
+  matchesTempPasswordHash,
+  verifyConnectTicket,
+} from '@/utils/security';
 
 const ACCOUNT_API_VERSION = '1.1.0';
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -30,6 +40,38 @@ function randomDevicePassword() {
   let result = '';
   for (let i = 0; i < 8; i += 1) result += alphabet[bytes[i] % alphabet.length];
   return result;
+}
+
+function tempPasswordPepper() {
+  return String(process.env.DC_TEMP_PASSWORD_PEPPER || JWT_SECRET || 'deskcontrol-temp-password-pepper');
+}
+
+function turnTtlSeconds() {
+  return Math.max(60, Math.min(86400, Math.floor(Number(process.env.DC_TURN_TTL || 900))));
+}
+
+// 数据库只保存临时密码哈希；最近签发过的明文只在本进程内存短期缓存，
+// 供同一台被控端轮询 /dc/temp/status 时取回，避免每次轮询都重新生成密码。
+const tempPasswordVault = new Map<string, { password: string; hash: string; expiresAt: number }>();
+const TEMP_PASSWORD_VAULT_TTL_MS = 24 * 60 * 60 * 1000;
+const TEMP_PASSWORD_VAULT_LIMIT = 5000;
+
+function rememberTempPassword(uuid: string, password: string, hash: string) {
+  if (!tempPasswordVault.has(uuid) && tempPasswordVault.size >= TEMP_PASSWORD_VAULT_LIMIT) {
+    const oldest = tempPasswordVault.keys().next().value;
+    if (oldest) tempPasswordVault.delete(oldest);
+  }
+  tempPasswordVault.set(uuid, { password, hash, expiresAt: Date.now() + TEMP_PASSWORD_VAULT_TTL_MS });
+}
+
+function recallTempPassword(uuid: string, hash: string) {
+  const entry = tempPasswordVault.get(uuid);
+  if (!entry) return '';
+  if (entry.expiresAt <= Date.now() || entry.hash !== hash) {
+    tempPasswordVault.delete(uuid);
+    return '';
+  }
+  return entry.password;
 }
 
 function hashPassword(password: string, salt?: string) {
@@ -222,6 +264,7 @@ export const accountService = {
     await this.addColumnIfMissing('desk_user', 'app_version', "VARCHAR(32) NOT NULL DEFAULT ''");
     await this.addColumnIfMissing('desk_user', 'host_key_hash', 'CHAR(64) NULL');
     await this.addColumnIfMissing('desk_user', 'installation_id_hash', 'CHAR(64) NULL');
+    await this.addColumnIfMissing('desk_user', 'temp_password_hash', 'CHAR(64) NULL');
     await this.addColumnIfMissing('desk_user', 'temp_rule', "VARCHAR(16) NOT NULL DEFAULT 'manual'");
     await this.addColumnIfMissing('desk_user', 'temp_interval_minutes', 'INT NOT NULL DEFAULT 0');
     await this.addColumnIfMissing('desk_user', 'temp_next_rotate_at', 'DATETIME NULL');
@@ -269,13 +312,6 @@ export const accountService = {
       type: QueryTypes.SELECT,
     });
     const row = rows[0];
-    const urls = String(process.env.DC_TURN_URLS || process.env.DC_TURN_URL || '')
-      .split(',')
-      .map((v) => v.trim())
-      .filter(Boolean);
-    const staticSecret = process.env.DC_TURN_STATIC_SECRET || process.env.DC_TURN_SECRET || '';
-    const ttl = Math.max(60, Math.min(86400, Number(process.env.DC_TURN_TTL || 3600)));
-    const iceServers = buildTurnIceServers(urls, staticSecret, ttl);
     const configuredPublicUrl = String(process.env.DC_PUBLIC_URL || '').trim().replace(/\/+$/, '');
     const publicUrl = /^https?:\/\/[^\s]+$/i.test(configuredPublicUrl) ? configuredPublicUrl : '';
     return {
@@ -285,8 +321,30 @@ export const accountService = {
       publicUrl,
       registrationEnabled: Boolean(row.registration_enabled),
       accountDevices: ['windows', 'android'],
-      iceServers,
+      // 兼容旧客户端字段；TURN 凭据改为鉴权后通过 /dc/turn/credentials 下发。
+      iceServers: [],
     };
+  },
+
+  /** 按已验证的主体签发短时 TURN 凭据，username = 过期时间:u<用户ID>|d<设备UUID>。 */
+  async issueTurnCredentials(subject: string) {
+    const urls = String(process.env.DC_TURN_URLS || process.env.DC_TURN_URL || '')
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean);
+    const staticSecret = process.env.DC_TURN_STATIC_SECRET || process.env.DC_TURN_SECRET || '';
+    const ttl = turnTtlSeconds();
+    const now = Math.floor(Date.now() / 1000);
+    const iceServers = buildTurnIceServers(urls, staticSecret, ttl, subject, now);
+    return { iceServers, expiresAt: now + ttl, ttl };
+  },
+
+  async getDeviceAuthState(uuid: string) {
+    const rows: any[] = await sequelize.query(
+      'SELECT id, uuid, status FROM desk_user WHERE uuid = :uuid AND deleted_at IS NULL LIMIT 1',
+      { replacements: { uuid }, type: QueryTypes.SELECT }
+    );
+    return rows[0] || null;
   },
 
   async getSecurityPolicy() {
@@ -370,21 +428,104 @@ export const accountService = {
   },
 
   async verifyTempCredential(uuid: string, password: string, ip = '') {
-    const key = `${uuid}:${ip}`;
+    const safeUuid = String(uuid || '').trim();
+    const safePassword = String(password || '');
+    const key = `${safeUuid}:${ip}`;
     await this.assertLoginAllowed('temp', key);
-    const scheduled = await this.checkScheduledRotation(String(uuid || ''));
-    const rows: any[] = scheduled
-      ? await sequelize.query(
-          'SELECT * FROM desk_user WHERE uuid = :uuid AND password = :password AND status = 1 AND deleted_at IS NULL LIMIT 1',
-          { replacements: { uuid, password }, type: QueryTypes.SELECT }
-        )
-      : [];
-    if (!rows.length) {
+    const rows: any[] = await sequelize.query(
+      'SELECT * FROM desk_user WHERE uuid = :uuid AND status = 1 AND deleted_at IS NULL LIMIT 1',
+      { replacements: { uuid: safeUuid }, type: QueryTypes.SELECT }
+    );
+    const row = rows[0];
+    if (!row) {
+      await this.recordLoginFailure('temp', key);
+      return null;
+    }
+    // 自有设备登录后签发的短时票据（不落库）可直接通过，用于免临时密码连接。
+    if (safePassword.startsWith('dc1.') && verifyConnectTicket({ secret: JWT_SECRET, uuid: safeUuid, ticket: safePassword })) {
+      await this.resetLoginFailures('temp', key);
+      return row;
+    }
+    await this.ensureTempRotation(row);
+    if (!(await this.verifyAndMigrateTempPassword(row, safePassword))) {
       await this.recordLoginFailure('temp', key);
       return null;
     }
     await this.resetLoginFailures('temp', key);
-    return rows[0];
+    return row;
+  },
+
+  /** 校验临时密码：优先比对 HMAC 哈希；旧明文记录匹配后立即懒迁移为哈希并清空明文列。 */
+  async verifyAndMigrateTempPassword(row: any, password: string) {
+    if (!row || !password) return false;
+    const pepper = tempPasswordPepper();
+    if (row.temp_password_hash) {
+      const matched = matchesTempPasswordHash(pepper, row.uuid, password, row.temp_password_hash);
+      if (matched) rememberTempPassword(row.uuid, password, row.temp_password_hash);
+      return matched;
+    }
+    if (row.password && String(row.password) === password) {
+      const hash = hashTempPassword(pepper, row.uuid, password);
+      await sequelize.query("UPDATE desk_user SET password = '', temp_password_hash = :hash WHERE id = :id", {
+        replacements: { hash, id: row.id },
+      });
+      row.temp_password_hash = hash;
+      row.password = '';
+      rememberTempPassword(row.uuid, password, hash);
+      return true;
+    }
+    return false;
+  },
+
+  /** 心跳等高频路径的静默校验：不累计登录失败次数，也不触发锁定。 */
+  async verifyTempCredentialQuiet(uuid: string, password: string) {
+    const safeUuid = String(uuid || '').trim();
+    const safePassword = String(password || '');
+    if (!safeUuid || !safePassword) return false;
+    const rows: any[] = await sequelize.query(
+      'SELECT * FROM desk_user WHERE uuid = :uuid AND status = 1 AND deleted_at IS NULL LIMIT 1',
+      { replacements: { uuid: safeUuid }, type: QueryTypes.SELECT }
+    );
+    const row = rows[0];
+    if (!row) return false;
+    if (safePassword.startsWith('dc1.') && verifyConnectTicket({ secret: JWT_SECRET, uuid: safeUuid, ticket: safePassword })) {
+      return true;
+    }
+    return this.verifyAndMigrateTempPassword(row, safePassword);
+  },
+
+  /**
+   * 服务端只保存哈希、无法读回旧明文：
+   * - 刚轮换出的内存明文直接返回；
+   * - 调用方仍持有当前密码（哈希匹配）时沿用；
+   * - 否则签发新密码并只落库哈希。
+   */
+  async materializeTempPassword(row: any, knownPassword = '') {
+    const pepper = tempPasswordPepper();
+    if (row.temp_password_hash) {
+      const cached = recallTempPassword(row.uuid, row.temp_password_hash);
+      if (cached) {
+        row.password = cached;
+        return cached;
+      }
+      if (knownPassword && matchesTempPasswordHash(pepper, row.uuid, knownPassword, row.temp_password_hash)) {
+        rememberTempPassword(row.uuid, knownPassword, row.temp_password_hash);
+        row.password = knownPassword;
+        return knownPassword;
+      }
+      return (await this.rotateTempPassword(row)).password;
+    }
+    if (row.password) {
+      const plaintext = String(row.password);
+      const hash = hashTempPassword(pepper, row.uuid, plaintext);
+      await sequelize.query("UPDATE desk_user SET password = '', temp_password_hash = :hash WHERE id = :id", {
+        replacements: { hash, id: row.id },
+      });
+      row.temp_password_hash = hash;
+      rememberTempPassword(row.uuid, plaintext, hash);
+      return plaintext;
+    }
+    return (await this.rotateTempPassword(row)).password;
   },
 
   async userSessionByToken(token: string) {
@@ -538,10 +679,10 @@ export const accountService = {
    */
   async createDeviceIdentity(payload: any = {}) {
     const rawInstallationId = String(payload?.installationId || '').trim().toLowerCase();
-    const identityPayload = (row: any, hostToken: string) => ({
+    const identityPayload = (row: any, hostToken: string, password: string) => ({
       id: Number(row.id),
       uuid: row.uuid,
-      password: row.password,
+      password,
       status: Number(row.status),
       owner_id: row.owner_id ?? null,
       device_name: row.device_name || '',
@@ -555,15 +696,15 @@ export const accountService = {
       const uuid = randomDevicePassword();
       const password = randomDevicePassword();
       await sequelize.query(
-        'INSERT INTO desk_user (uuid, password, status, created_at, updated_at) VALUES (:uuid, :password, 1, NOW(), NOW())',
-        { replacements: { uuid, password } }
+        "INSERT INTO desk_user (uuid, password, temp_password_hash, status, created_at, updated_at) VALUES (:uuid, '', :hash, 1, NOW(), NOW())",
+        { replacements: { uuid, hash: hashTempPassword(tempPasswordPepper(), uuid, password) } }
       );
       const rows: any[] = await sequelize.query(
         'SELECT * FROM desk_user WHERE uuid = :uuid LIMIT 1',
         { replacements: { uuid }, type: QueryTypes.SELECT }
       );
       const hostToken = await this.registerDeviceHost(uuid);
-      return identityPayload(rows[0], hostToken);
+      return identityPayload(rows[0], hostToken, password);
     }
 
     if (!/^[a-f0-9]{64}$/.test(rawInstallationId)) {
@@ -607,8 +748,8 @@ export const accountService = {
       const password = randomDevicePassword();
       try {
         await sequelize.query(
-          'INSERT INTO desk_user (uuid, password, status, installation_id_hash, created_at, updated_at) VALUES (:uuid, :password, 1, :hash, NOW(), NOW())',
-          { replacements: { uuid, password, hash } }
+          "INSERT INTO desk_user (uuid, password, temp_password_hash, status, installation_id_hash, created_at, updated_at) VALUES (:uuid, '', :tempHash, 1, :hash, NOW(), NOW())",
+          { replacements: { uuid, tempHash: hashTempPassword(tempPasswordPepper(), uuid, password), hash } }
         );
       } catch (error: any) {
         if (error?.parent?.code !== 'ER_DUP_ENTRY' && error?.original?.code !== 'ER_DUP_ENTRY') {
@@ -627,7 +768,9 @@ export const accountService = {
     }
     // 已存在身份（含旧版迁移）恢复时保留用户设置的临时密码刷新规则。
     const hostToken = await this.registerDeviceHost(row.uuid, false);
-    return identityPayload(row, hostToken);
+    // 服务端只保存哈希：客户端带回当前密码时校验沿用，否则签发新密码并只落库哈希。
+    const password = await this.materializeTempPassword(row, String(payload?.password || ''));
+    return identityPayload(row, hostToken, password);
   },
 
   async requireDeviceHost(uuid: string, hostToken: string) {
@@ -656,16 +799,19 @@ export const accountService = {
 
   async rotateTempPassword(row: any) {
     const password = randomDevicePassword();
+    const hash = hashTempPassword(tempPasswordPepper(), row.uuid, password);
     let next: Date | null = null;
     if (row.temp_rule === 'timed' && Number(row.temp_interval_minutes) > 0) {
       next = nowPlus(Number(row.temp_interval_minutes) * 60);
     }
     await sequelize.query(
-      `UPDATE desk_user SET password = :password, temp_next_rotate_at = :next, temp_updated_at = NOW() WHERE id = :id`,
-      { replacements: { password, next, id: row.id } }
+      `UPDATE desk_user SET password = '', temp_password_hash = :hash, temp_next_rotate_at = :next, temp_updated_at = NOW() WHERE id = :id`,
+      { replacements: { hash, next, id: row.id } }
     );
     row.password = password;
+    row.temp_password_hash = hash;
     row.temp_next_rotate_at = next;
+    rememberTempPassword(row.uuid, password, hash);
     return row;
   },
 
@@ -698,8 +844,9 @@ export const accountService = {
   async tempStatus(uuid: string, hostToken: string) {
     let row = await this.requireDeviceHost(uuid, hostToken);
     row = await this.ensureTempRotation(row);
+    const password = await this.materializeTempPassword(row);
     return {
-      password: row.password,
+      password,
       rule: row.temp_rule || 'manual',
       intervalMinutes: Number(row.temp_interval_minutes || 0),
       nextRotateAt: row.temp_next_rotate_at || null,
@@ -722,17 +869,20 @@ export const accountService = {
     } else {
       interval = 0;
     }
-    let password = row.password;
+    let password = '';
     if (payload.customPassword !== undefined && payload.customPassword !== null && payload.customPassword !== '') {
       password = this.validateTempPassword(payload.customPassword);
     }
     if (payload.refresh === true) password = randomDevicePassword();
+    if (!password) password = await this.materializeTempPassword(row);
+    const hash = hashTempPassword(tempPasswordPepper(), row.uuid, password);
     const next = rule === 'timed' ? nowPlus(interval * 60) : null;
     await sequelize.query(
-      `UPDATE desk_user SET password = :password, temp_rule = :rule, temp_interval_minutes = :interval,
+      `UPDATE desk_user SET password = '', temp_password_hash = :hash, temp_rule = :rule, temp_interval_minutes = :interval,
        temp_next_rotate_at = :next, temp_updated_at = NOW() WHERE id = :id`,
-      { replacements: { password, rule, interval, next, id: row.id } }
+      { replacements: { hash, rule, interval, next, id: row.id } }
     );
+    rememberTempPassword(row.uuid, password, hash);
     return this.tempStatus(uuid, hostToken);
   },
 
@@ -764,7 +914,10 @@ export const accountService = {
       const row = rows[0];
       if (!row) throw new CustomError('本机设备身份不存在，请重新初始化', 404, 404);
       if (Number(row.status) !== 1) throw new CustomError('这台设备已被管理员停用', 403, 403);
-      if (row.password !== password) throw new CustomError('设备临时密码已更新，请稍后自动同步', 409, 409);
+      const passwordOk = row.temp_password_hash
+        ? matchesTempPasswordHash(tempPasswordPepper(), row.uuid, password, row.temp_password_hash)
+        : Boolean(row.password) && String(row.password) === password;
+      if (!passwordOk) throw new CustomError('设备临时密码已更新，请稍后自动同步', 409, 409);
       if (row.owner_id && Number(row.owner_id) !== userId) {
         throw new CustomError('这台设备已归属其他账号，请先解除原归属', 409, 409);
       }
@@ -809,7 +962,10 @@ export const accountService = {
     if (!row) throw new CustomError('设备不存在或不属于当前账号', 404, 404);
     if (Number(row.status) !== 1) throw new CustomError('这台设备已被停用', 403, 403);
     if (!(await this.isAccountOnline(uuid))) throw new CustomError('这台设备当前离线', 409, 409);
-    return { uuid: row.uuid, password: row.password };
+    // 服务端不再保存临时密码明文：给自有设备签发 1 小时短时连接票据，
+    // 票据可被 verifyTempCredential 接受，但不能当长期临时密码使用。
+    const ticket = createConnectTicket({ secret: JWT_SECRET, uuid: row.uuid, ttlSeconds: 3600 });
+    return { uuid: row.uuid, password: ticket };
   },
 
   async renameOwnedDevice(userId: number, uuid: string, name: unknown) {
