@@ -36,6 +36,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -48,6 +50,7 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final String START_URL = "file:///android_asset/www/index.html#/remote";
@@ -60,7 +63,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_MEDIA_PROJECTION = 41011;
     private static final int REQUEST_NOTIFICATION_PERMISSION = 41012;
     private WebView webView;
-    private String appVersion = "1.2.5";
+    private String appVersion = "1.2.6";
     private boolean pendingCaptureRequest = false;
     private static final String UPDATE_PREFS = "deskcontrol_update";
     private static final String UPDATE_ID_KEY = "download_id";
@@ -68,6 +71,17 @@ public class MainActivity extends Activity {
     private Uri pendingInstallUri;
     private boolean waitingInstallPermission = false;
     private BroadcastReceiver updateDownloadReceiver;
+    private AlertDialog updateProgressDialog;
+    private ProgressBar updateProgressBar;
+    private TextView updateProgressText;
+    private String updateProgressVersion = "";
+    private final Runnable updateProgressPoller = new Runnable() {
+        @Override
+        public void run() {
+            if (updateProgressDialog == null || !updateProgressDialog.isShowing()) return;
+            if (refreshUpdateProgress()) mainHandler.postDelayed(this, 250);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -461,6 +475,7 @@ public class MainActivity extends Activity {
         try {
             if (updateDownloadId != -1) {
                 Toast.makeText(this, "更新正在下载，请稍候", Toast.LENGTH_SHORT).show();
+                showUpdateProgressDialog(version);
                 return;
             }
             DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
@@ -480,6 +495,7 @@ public class MainActivity extends Activity {
             updateDownloadId = manager.enqueue(request);
             getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE).edit()
                     .putLong(UPDATE_ID_KEY, updateDownloadId).apply();
+            showUpdateProgressDialog(version);
             Toast.makeText(this, "已开始应用内下载，完成后自动打开安装器", Toast.LENGTH_LONG).show();
         } catch (Exception error) {
             updateDownloadId = -1;
@@ -492,7 +508,131 @@ public class MainActivity extends Activity {
         }
     }
 
+    private int dpToPx(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void dismissUpdateProgressDialog() {
+        mainHandler.removeCallbacks(updateProgressPoller);
+        AlertDialog dialog = updateProgressDialog;
+        updateProgressDialog = null;
+        updateProgressBar = null;
+        updateProgressText = null;
+        if (dialog != null) {
+            try {
+                if (dialog.isShowing()) dialog.dismiss();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void showUpdateProgressDialog(String version) {
+        if (isFinishing()) return;
+        if (version != null && !version.isEmpty()) updateProgressVersion = version;
+        if (updateProgressDialog != null && updateProgressDialog.isShowing()) {
+            refreshUpdateProgress();
+            return;
+        }
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int horizontal = dpToPx(24);
+        int top = dpToPx(8);
+        int bottom = dpToPx(10);
+        container.setPadding(horizontal, top, horizontal, bottom);
+
+        TextView statusText = new TextView(this);
+        statusText.setTextColor(Color.rgb(70, 80, 94));
+        statusText.setTextSize(15);
+        statusText.setLineSpacing(0, 1.22f);
+        statusText.setText("正在连接更新服务器，准备下载…");
+        container.addView(statusText, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        ProgressBar progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setIndeterminate(true);
+        progressBar.setMax(100);
+        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(10));
+        barParams.topMargin = dpToPx(20);
+        container.addView(progressBar, barParams);
+
+        String title = updateProgressVersion == null || updateProgressVersion.isEmpty()
+                ? "正在更新 DeskControl"
+                : "正在下载 DeskControl v" + updateProgressVersion;
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(container)
+                .setCancelable(true)
+                .setNegativeButton("后台下载", (d, w) -> dismissUpdateProgressDialog())
+                .setOnCancelListener(d -> dismissUpdateProgressDialog())
+                .create();
+        updateProgressDialog = dialog;
+        updateProgressBar = progressBar;
+        updateProgressText = statusText;
+        dialog.show();
+        mainHandler.removeCallbacks(updateProgressPoller);
+        mainHandler.post(updateProgressPoller);
+    }
+
+    /**
+     * 读取系统 DownloadManager 的已下载字节和总字节并刷新进度条。
+     * 返回 true 表示下载仍在进行；完成或失败时转入 completeUpdateDownload 做安装/错误处理。
+     */
+    private boolean refreshUpdateProgress() {
+        long id = updateDownloadId;
+        if (id == -1) {
+            dismissUpdateProgressDialog();
+            return false;
+        }
+        DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        Cursor cursor = null;
+        try {
+            cursor = manager.query(new DownloadManager.Query().setFilterById(id));
+            if (cursor == null || !cursor.moveToFirst()) {
+                clearUpdateDownload();
+                return false;
+            }
+            int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            if (status == DownloadManager.STATUS_SUCCESSFUL || status == DownloadManager.STATUS_FAILED) {
+                dismissUpdateProgressDialog();
+                completeUpdateDownload();
+                return false;
+            }
+            long downloaded = Math.max(0, cursor.getLong(
+                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)));
+            long total = cursor.getLong(
+                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+            double downloadedMb = downloaded / (1024.0 * 1024.0);
+            ProgressBar bar = updateProgressBar;
+            TextView label = updateProgressText;
+            if (bar != null && label != null) {
+                if (total > 0) {
+                    int percent = (int) Math.max(0, Math.min(100, downloaded * 100 / total));
+                    bar.setIndeterminate(false);
+                    bar.setProgress(percent);
+                    label.setText(String.format(Locale.US,
+                            "已下载 %.1f MB / %.1f MB\n当前进度 %d%%%s",
+                            downloadedMb, total / (1024.0 * 1024.0), percent,
+                            status == DownloadManager.STATUS_PAUSED ? "\n等待网络恢复…" : ""));
+                } else {
+                    bar.setIndeterminate(true);
+                    label.setText(String.format(Locale.US,
+                            "已下载 %.1f MB\n正在等待服务器返回文件总大小…", downloadedMb));
+                }
+            }
+            return true;
+        } catch (Exception error) {
+            TextView label = updateProgressText;
+            if (label != null) label.setText("暂时无法读取下载进度，系统通知栏仍会显示下载进度。");
+            return true;
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+    }
+
     private void clearUpdateDownload() {
+        dismissUpdateProgressDialog();
         updateDownloadId = -1;
         getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE).edit().remove(UPDATE_ID_KEY).apply();
     }
@@ -563,7 +703,11 @@ public class MainActivity extends Activity {
             installDownloadedUpdate();
             return;
         }
-        if (updateDownloadId != -1) completeUpdateDownload();
+        if (updateDownloadId != -1) {
+            // 回到应用时重新显示应用内下载进度；若已完成/失败则 refresh 会进入安装或错误处理。
+            showUpdateProgressDialog("");
+            refreshUpdateProgress();
+        }
     }
 
     private static String normalizeVersion(String version) {
@@ -623,6 +767,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (activeInstance == this) activeInstance = null;
+        dismissUpdateProgressDialog();
         if (updateDownloadReceiver != null) {
             try {
                 unregisterReceiver(updateDownloadReceiver);

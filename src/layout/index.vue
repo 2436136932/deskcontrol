@@ -89,6 +89,7 @@
       "
       @close="appStore.updateModalInfo.isUpdate = 2"
     ></UpdateModal>
+    <UpdateProgressOverlay />
     <DisableModal
       v-if="
         appStore.updateModalInfo &&
@@ -112,6 +113,7 @@ import { IIpcRendererData } from '@/interface';
 import { routerName } from '@/router';
 import { useAppStore } from '@/store/app';
 import { usePiniaCacheStore } from '@/store/cache';
+import UpdateProgressOverlay from '@/components/UpdateProgressOverlay/index.vue';
 import {
   ipcRenderer,
   ipcRendererInvoke,

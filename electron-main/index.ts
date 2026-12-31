@@ -175,6 +175,22 @@ const RELEASE_API_URL =
 const RELEASES_PAGE =
   'https://github.com/2436136932/deskcontrol/releases/latest';
 let appUpdateCheck: Promise<Record<string, unknown>> | null = null;
+type AppUpdateProgress = {
+  status: 'idle' | 'downloading' | 'installing' | 'error';
+  version?: string;
+  receivedBytes?: number;
+  totalBytes?: number;
+  percent?: number | null;
+  message?: string;
+};
+let currentAppUpdateProgress: AppUpdateProgress = { status: 'idle' };
+
+function emitAppUpdateProgress(win: BrowserWindow | undefined, progress: AppUpdateProgress) {
+  currentAppUpdateProgress = progress;
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+    win.webContents.send(IPC_EVENT.updateProgress, progress);
+  }
+}
 
 if (!app.isPackaged) {
   // 本地开发时把 Electron 配置、缓存与设备信息一并留在项目目录内。
@@ -229,7 +245,37 @@ function compareVersions(left: string, right: string) {
   return 0;
 }
 
-async function downloadAppUpdate(downloadUrl: string, targetPath: string, win?: BrowserWindow) {
+async function downloadAppUpdate(
+  downloadUrl: string,
+  targetPath: string,
+  version: string,
+  win?: BrowserWindow
+) {
+  const sendProgress = (
+    receivedBytes: number,
+    totalBytes: number
+  ) => {
+    const percent =
+      totalBytes > 0
+        ? Math.min(100, Math.max(0, (receivedBytes / totalBytes) * 100))
+        : null;
+    emitAppUpdateProgress(win, {
+      status: 'downloading',
+      version,
+      receivedBytes,
+      totalBytes: Math.max(0, totalBytes),
+      percent,
+      message: totalBytes > 0 ? '正在下载更新包…' : '正在下载更新包（等待服务器返回总大小）…',
+    });
+  };
+  emitAppUpdateProgress(win, {
+    status: 'downloading',
+    version,
+    receivedBytes: 0,
+    totalBytes: 0,
+    percent: null,
+    message: '正在连接更新服务器…',
+  });
   const response = await net.fetch(downloadUrl, {
     headers: { 'User-Agent': `DeskControl/${app.getVersion()}` },
     cache: 'no-store',
@@ -239,17 +285,35 @@ async function downloadAppUpdate(downloadUrl: string, targetPath: string, win?: 
   const reader = response.body.getReader();
   const chunks: Buffer[] = [];
   let received = 0;
+  let lastSentAt = 0;
+  let lastPercent = -1;
+  sendProgress(0, total);
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     chunks.push(Buffer.from(value));
     received += value.length;
     if (total > 0 && win && !win.isDestroyed()) win.setProgressBar(Math.min(1, received / total));
+    const percent = total > 0 ? Math.min(100, (received / total) * 100) : null;
+    const now = Date.now();
+    if (now - lastSentAt >= 90 || (percent !== null && Math.abs(percent - lastPercent) >= 1)) {
+      sendProgress(received, total);
+      lastSentAt = now;
+      lastPercent = percent ?? -1;
+    }
   }
   const buffer = Buffer.concat(chunks);
   if (buffer.length < 1024 * 1024) throw new Error('下载的更新包不完整');
   await fs.promises.writeFile(targetPath, buffer);
-  if (win && !win.isDestroyed()) win.setProgressBar(-1);
+  if (win && !win.isDestroyed()) win.setProgressBar(1);
+  emitAppUpdateProgress(win, {
+    status: 'installing',
+    version,
+    receivedBytes: buffer.length,
+    totalBytes: total > 0 ? total : buffer.length,
+    percent: 100,
+    message: '下载完成，正在准备安装并重新启动…',
+  });
   return buffer.length;
 }
 
@@ -286,14 +350,28 @@ async function installAppUpdate(downloadUrl: string, latestVersion: string) {
   const version = latestVersion.replace(/[^0-9A-Za-z._-]/g, '');
   const newPath = path.join(path.dirname(oldPath), `DeskControl-${version}-portable.exe`);
   const updatePath = path.join(os.tmpdir(), `DeskControl-update-${version}-${Date.now()}.exe`);
+  emitAppUpdateProgress(win, {
+    status: 'downloading',
+    version,
+    receivedBytes: 0,
+    totalBytes: 0,
+    percent: null,
+    message: '正在连接更新服务器…',
+  });
   try {
-    await downloadAppUpdate(downloadUrl, updatePath, win);
+    await downloadAppUpdate(downloadUrl, updatePath, version, win);
     schedulePortableReplacement(updatePath, oldPath, newPath, process.pid);
-    setTimeout(() => app.quit(), 300);
+    // 留出短暂时间让用户看到 100% 下载完成和即将重启的状态。
+    setTimeout(() => app.quit(), 1200);
     return { ok: true, updating: true, version };
   } catch (error: any) {
     if (win && !win.isDestroyed()) win.setProgressBar(-1);
     console.log('下载并安装更新失败', error?.message || error);
+    emitAppUpdateProgress(win, {
+      status: 'error',
+      version,
+      message: error?.message || String(error),
+    });
     await dialog.showMessageBox({
       type: 'error',
       title: '软件内更新失败',
@@ -302,6 +380,7 @@ async function installAppUpdate(downloadUrl: string, latestVersion: string) {
       buttons: ['确定'],
       noLink: true,
     });
+    emitAppUpdateProgress(win, { status: 'idle' });
     return { ok: false, error: error?.message || String(error) };
   }
 }
@@ -407,6 +486,10 @@ ipcMain.handle(
   (_event, reqData: IIpcRendererData & { data?: any }) =>
     checkForAppUpdate(Boolean(reqData?.data?.userInitiated))
 );
+ipcMain.handle(IPC_EVENT.getAppUpdateProgress, () => ({
+  code: 0,
+  data: currentAppUpdateProgress,
+}));
 
 // 再次双击启动入口时，恢复已有主窗口，而不是留下一个看不见的后台进程。
 app.on('second-instance', () => {

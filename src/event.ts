@@ -44,6 +44,8 @@ export const IPC_EVENT = {
   getAutoStart: 'getAutoStart',
   setAutoStart: 'setAutoStart',
   checkAppUpdate: 'checkAppUpdate',
+  getAppUpdateProgress: 'getAppUpdateProgress',
+  updateProgress: 'updateProgress',
 
   response_commonTest: 'response_commonTest',
   response_powerSaveBlockerStart: 'response_powerSaveBlockerStart',
