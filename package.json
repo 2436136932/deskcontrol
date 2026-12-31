@@ -1,6 +1,6 @@
 {
   "name": "deskcontrol",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "DeskControl 自托管远程桌面客户端",
   "private": true,
   "repository": {

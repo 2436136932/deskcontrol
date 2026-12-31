@@ -13,7 +13,7 @@
       class="center-card login-card"
     >
       <div class="brand">DeskControl <b>管理台</b></div>
-      <div class="muted">服务器管理端 · v1.2.2</div>
+      <div class="muted">服务器管理端 · v1.2.3</div>
       <template v-if="origin">
         <label>管理员账号</label>
         <input
@@ -76,6 +76,13 @@
 
       <main class="content">
         <div v-if="error" class="error top-error">{{ error }}</div>
+        <div class="server-address-bar">
+          <div class="server-address-info">
+            <span>客户端连接地址</span>
+            <code>{{ connectionAddress }}</code>
+          </div>
+          <button class="btn small copy-address-btn" :class="{ copied: addressCopied }" @click="copyConnectionAddress">{{ addressCopied ? '已复制' : '复制地址' }}</button>
+        </div>
         <div v-if="tab !== 'system'" class="stats">
           <div class="stat"><span>普通用户</span><strong>{{ stats.totalUsers }}</strong></div>
           <div class="stat"><span>可被控设备</span><strong>{{ stats.totalDevices }}</strong></div>
@@ -428,6 +435,11 @@ const logTail = ref(200);
 const logLines = ref<string[]>([]);
 const logMessage = ref('');
 const logLoading = ref(false);
+const addressCopied = ref(false);
+let addressCopiedTimer: ReturnType<typeof setTimeout> | undefined;
+const connectionAddress = computed(() =>
+  String(origin.value || adminOrigin() || window.location.origin || '').replace(/\/+$/, '')
+);
 
 const filteredDevices = computed(() => {
   const q = deviceSearch.value.toLowerCase();
@@ -710,6 +722,51 @@ function containerLabel(name: string) {
   return labels[name] || name;
 }
 
+function legacyCopyText(text: string) {
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.left = '-9999px';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch (e) {
+    ok = false;
+  }
+  document.body.removeChild(textarea);
+  return ok;
+}
+
+async function copyConnectionAddress() {
+  const text = connectionAddress.value;
+  if (!text) return;
+  let ok = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    }
+  } catch (e) {
+    ok = false;
+  }
+  if (!ok) ok = legacyCopyText(text);
+  if (!ok) {
+    error.value = '自动复制未成功，请手动选中上方连接地址复制';
+    return;
+  }
+  error.value = '';
+  addressCopied.value = true;
+  if ((window as any).$message) (window as any).$message.success('客户端连接地址已复制');
+  if (addressCopiedTimer) clearTimeout(addressCopiedTimer);
+  addressCopiedTimer = setTimeout(() => {
+    addressCopied.value = false;
+  }, 1800);
+}
+
 async function switchTab(next: typeof tab.value) {
   tab.value = next;
   if (next === 'system') {
@@ -907,6 +964,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (devicePollTimer) clearInterval(devicePollTimer);
+  if (addressCopiedTimer) clearTimeout(addressCopiedTimer);
 });
 </script>
 
@@ -940,6 +998,12 @@ body { background:#11120f; }
 .server-badge { margin-top:10px; padding:7px 9px; border-radius:7px; background:rgba(255,216,79,.08); color:#c9b367; font-size:12px; word-break:break-all; }
 .link-btn { margin-top:12px; padding:0; border:0; background:transparent; color:#969785; cursor:pointer; }
 .error { margin-top:12px; padding:9px 11px; border-radius:8px; background:rgba(255,96,75,.12); color:#ff9d90; font-size:13px; line-height:1.5; }
+.server-address-bar { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:18px; padding:12px 15px; border:1px solid rgba(255,217,79,.2); border-radius:11px; background:linear-gradient(90deg,rgba(255,217,79,.09),rgba(255,217,79,.025)); }
+.server-address-info { display:flex; align-items:center; gap:12px; flex-wrap:wrap; min-width:0; }
+.server-address-info span { color:#b9ad72; font-size:12px; white-space:nowrap; }
+.server-address-info code { color:#ffe59a; font-size:14px; word-break:break-all; }
+.copy-address-btn { min-width:88px; }
+.copy-address-btn.copied { border-color:rgba(80,200,120,.45); color:#8be2a7; }
 .topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; padding:2px 4px 18px; border-bottom:1px solid rgba(255,255,255,.08); }
 .top-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .tab { height:34px; padding:0 13px; border:0; border-radius:8px; background:transparent; color:#999b88; font-size:13px; cursor:pointer; }

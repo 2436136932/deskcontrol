@@ -236,6 +236,19 @@
       @touchcancel="handleTouchCancel"
     ></div>
 
+    <div
+      v-if="showMobileVirtualCursor"
+      class="mobile-virtual-cursor"
+      :style="mobileVirtualCursorStyle"
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 20 26">
+        <path
+          d="M1 1.2v20.4l5.1-4.6 3.5 7.4 3.6-1.7-3.4-7.1h7.4z"
+        />
+      </svg>
+    </div>
+
     <aside
       v-if="isMobileUi"
       class="mobile-sidebar"
@@ -528,7 +541,7 @@
       </div>
       <div
         class="mobile-mouse-dots"
-        aria-label="按住八个点拖动，同时移动虚拟鼠标和远程光标"
+        aria-label="按住八个点拖动，移动手机端独立的虚拟光标；到画面边缘时自动平移放大后的画面"
         @pointerdown.stop.prevent="startVirtualMouseMove"
         @pointermove.stop.prevent="moveVirtualMouseMove"
         @pointerup.stop.prevent="endVirtualMouseMove"
@@ -778,6 +791,11 @@ let pinchGesture: {
 let panStartTx = 0;
 let panStartTy = 0;
 const touchLastPoint = { x: 500, y: 500 };
+// 手机端独立虚拟光标：归一化到远端屏幕坐标，仅在虚拟鼠标模式中显示和移动。
+const virtualCursor = reactive({ x: 500, y: 500 });
+const viewportVersion = ref(0);
+let mouseCameraSnapshot: { scale: number; tx: number; ty: number } | null =
+  null;
 const videoList = ref<HTMLVideoElement[]>([]);
 const videoWrapRef = ref<HTMLVideoElement>();
 const windowId = ref(WINDOW_ID_ENUM.webrtc);
@@ -992,6 +1010,7 @@ function handleResize() {
     handleVideoElSize(item, false);
   });
   clampRemoteZoomState();
+  viewportVersion.value += 1;
   nextTick(() => clampMobileMousePosition());
 }
 
@@ -1352,6 +1371,7 @@ function handleVideoElSize(videoEl, setWindowBounds = false) {
     videoEl.style.objectFit = 'contain';
     videoEl.style.display = 'block';
     applyRemoteZoomToVideo(videoEl);
+    viewportVersion.value += 1;
     return;
   }
   let clientWidth = document.documentElement.clientWidth;
@@ -1848,31 +1868,150 @@ function getTouchPoint(touch: Touch) {
   };
 }
 
-/** 将手指在屏幕上的位移同比例映射为远端光标位移；放大后按缩放比例换算。 */
-function moveRemotePointerByPixels(dx: number, dy: number) {
-  if (isWatchMode.value) return;
-  const rect = videoWrapRef.value?.getBoundingClientRect();
-  if (!rect?.width || !rect?.height) return;
+/**
+ * 远端视频使用 object-fit: contain，并在 transform 中应用缩放/平移。
+ * 手机端虚拟光标必须定位到真正显示桌面画面的矩形内，而不是包含黑边的 video 元素。
+ */
+function getRemoteViewportGeometry() {
+  const wrap = videoWrapRef.value;
+  if (!wrap) return null;
+  const rect = wrap.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const video = videoList.value[0];
+  const sourceWidth = Number(video?.videoWidth) || 0;
+  const sourceHeight = Number(video?.videoHeight) || 0;
+  let contentWidth = rect.width;
+  let contentHeight = rect.height;
+  let offsetX = 0;
+  let offsetY = 0;
+  if (sourceWidth > 0 && sourceHeight > 0) {
+    const fit = Math.min(rect.width / sourceWidth, rect.height / sourceHeight);
+    contentWidth = sourceWidth * fit;
+    contentHeight = sourceHeight * fit;
+    offsetX = (rect.width - contentWidth) / 2;
+    offsetY = (rect.height - contentHeight) / 2;
+  }
   const zoom = remoteZoom.scale || 1;
-  touchLastPoint.x = Math.max(
-    0,
-    Math.min(
-      1000,
-      touchLastPoint.x + (dx / Math.max(1, rect.width * zoom)) * 1000
-    )
-  );
-  touchLastPoint.y = Math.max(
-    0,
-    Math.min(
-      1000,
-      touchLastPoint.y + (dy / Math.max(1, rect.height * zoom)) * 1000
-    )
-  );
+  return {
+    viewLeft: rect.left,
+    viewTop: rect.top,
+    viewRight: rect.right,
+    viewBottom: rect.bottom,
+    viewWidth: rect.width,
+    viewHeight: rect.height,
+    contentLeft: rect.left + remoteZoom.tx + offsetX * zoom,
+    contentTop: rect.top + remoteZoom.ty + offsetY * zoom,
+    contentWidth: contentWidth * zoom,
+    contentHeight: contentHeight * zoom,
+    zoom,
+  };
+}
+
+const showMobileVirtualCursor = computed(
+  () =>
+    isMobileUi &&
+    mobilePanel.value === 'mouse' &&
+    !isWatchMode.value &&
+    !loading.value
+);
+
+const mobileVirtualCursorStyle = computed(() => {
+  // 读取响应式版本号，确保旋转/视频尺寸变化时重新计算光标在画面内的位置。
+  void viewportVersion.value;
+  if (!showMobileVirtualCursor.value) return {};
+  const geometry = getRemoteViewportGeometry();
+  if (!geometry) return {};
+  const x =
+    geometry.contentLeft + (virtualCursor.x / 1000) * geometry.contentWidth;
+  const y =
+    geometry.contentTop + (virtualCursor.y / 1000) * geometry.contentHeight;
+  // 靠近右/下边缘时翻转箭头朝向，使热点仍在目标点、箭身留在可见视频区域内。
+  const flipX = x > geometry.viewRight - 26 ? -1 : 1;
+  const flipY = y > geometry.viewBottom - 30 ? -1 : 1;
+  return {
+    transform: `translate3d(${x - 1}px, ${y - 1}px, 0) scale(${flipX}, ${flipY})`,
+  };
+});
+
+/** 点击、滚轮或按住左键前，才把真实远端光标移动到手机端虚拟光标处。 */
+function positionRemoteCursorAtVirtualPointer() {
+  if (isWatchMode.value || mobilePanel.value !== 'mouse') return;
+  touchLastPoint.x = virtualCursor.x;
+  touchLastPoint.y = virtualCursor.y;
   sendTouchBehavior(
     BilldDeskBehaviorEnum.mouseMove,
-    touchLastPoint.x,
-    touchLastPoint.y
+    virtualCursor.x,
+    virtualCursor.y
   );
+}
+
+/** 放大后的画面跟随手机端虚拟光标；光标靠近视口边缘时平移显示区域。 */
+function keepVirtualCursorInView() {
+  if (isWatchMode.value || remoteZoom.scale <= 1.001) return;
+  const geometry = getRemoteViewportGeometry();
+  if (!geometry) return;
+  const screenX =
+    geometry.contentLeft + (virtualCursor.x / 1000) * geometry.contentWidth;
+  const screenY =
+    geometry.contentTop + (virtualCursor.y / 1000) * geometry.contentHeight;
+  const marginX = Math.min(52, Math.max(24, geometry.viewWidth * 0.075));
+  const marginY = Math.min(40, Math.max(20, geometry.viewHeight * 0.075));
+  const leftBound = geometry.viewLeft + marginX;
+  const rightBound = geometry.viewRight - marginX;
+  const topBound = geometry.viewTop + marginY;
+  const bottomBound = geometry.viewBottom - marginY;
+  let nextTx = remoteZoom.tx;
+  let nextTy = remoteZoom.ty;
+  if (screenX < leftBound) nextTx += leftBound - screenX;
+  else if (screenX > rightBound) nextTx += rightBound - screenX;
+  if (screenY < topBound) nextTy += topBound - screenY;
+  else if (screenY > bottomBound) nextTy += bottomBound - screenY;
+  if (
+    Math.abs(nextTx - remoteZoom.tx) > 0.1 ||
+    Math.abs(nextTy - remoteZoom.ty) > 0.1
+  ) {
+    setRemoteZoom(remoteZoom.scale, nextTx, nextTy);
+  }
+}
+
+/**
+ * 八点拖动和按住左键拖动时，按手指在屏幕上的原始位移移动手机端虚拟光标。
+ * 只有 sendRemote=true（左键按住期间）才实时移动真实远端光标。
+ */
+function moveVirtualCursorByPixels(
+  dx: number,
+  dy: number,
+  sendRemote = false
+) {
+  if (isWatchMode.value) return;
+  const geometry = getRemoteViewportGeometry();
+  if (!geometry) return;
+  virtualCursor.x = Math.max(
+    0,
+    Math.min(
+      1000,
+      virtualCursor.x + (dx / Math.max(1, geometry.contentWidth)) * 1000
+    )
+  );
+  virtualCursor.y = Math.max(
+    0,
+    Math.min(
+      1000,
+      virtualCursor.y + (dy / Math.max(1, geometry.contentHeight)) * 1000
+    )
+  );
+  // 始终记录手机端目标点；真实鼠标只在明确要求时发送。
+  touchLastPoint.x = virtualCursor.x;
+  touchLastPoint.y = virtualCursor.y;
+  if (sendRemote) {
+    sendTouchBehavior(
+      BilldDeskBehaviorEnum.mouseMove,
+      virtualCursor.x,
+      virtualCursor.y
+    );
+  }
+  keepVirtualCursorInView();
+  viewportVersion.value += 1;
 }
 
 function resetTouchSession() {
@@ -2149,6 +2288,8 @@ function handleTouchCancel() {
 
 function handleTouchRightClick() {
   if (isWatchMode.value) return;
+  // 右键前同样先定位真实远端光标到手机端虚拟光标所在位置。
+  positionRemoteCursorAtVirtualPointer();
   sendTouchBehavior(
     BilldDeskBehaviorEnum.rightClick,
     touchLastPoint.x,
@@ -2225,9 +2366,9 @@ function moveVirtualMouseMove(event: PointerEvent) {
   if (!state || state.pointerId !== event.pointerId) return;
   const panel = mobileMousePanelRef.value;
   if (!panel) return;
-  const dx = event.clientX - state.lastX;
-  const dy = event.clientY - state.lastY;
-  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
+  const rawDx = event.clientX - state.lastX;
+  const rawDy = event.clientY - state.lastY;
+  if (Math.abs(rawDx) < 0.01 && Math.abs(rawDy) < 0.01) return;
   state.lastX = event.clientX;
   state.lastY = event.clientY;
   const rect = panel.getBoundingClientRect();
@@ -2235,20 +2376,17 @@ function moveVirtualMouseMove(event: PointerEvent) {
   const currentY = mobileMousePos.y >= 0 ? mobileMousePos.y : rect.top;
   const nextX = Math.min(
     Math.max(0, window.innerWidth - rect.width),
-    Math.max(0, currentX + dx)
+    Math.max(0, currentX + rawDx)
   );
   const nextY = Math.min(
     Math.max(0, window.innerHeight - rect.height),
-    Math.max(0, currentY + dy)
+    Math.max(0, currentY + rawDy)
   );
-  const appliedDx = nextX - currentX;
-  const appliedDy = nextY - currentY;
   mobileMousePos.x = nextX;
   mobileMousePos.y = nextY;
-  // 拖动八点区域时，悬浮鼠标和远端光标按同一屏幕位移一起移动，不按任何键。
-  if (appliedDx || appliedDy) {
-    moveRemotePointerByPixels(appliedDx, appliedDy);
-  }
+  // 大鼠标只是手机端控制器：它到边后停下，但虚拟光标继续按手指原始位移移动。
+  // 此时只移动手机端自己的箭头，不发送远端 mouseMove，也不按任何键。
+  moveVirtualCursorByPixels(rawDx, rawDy, false);
 }
 
 function endVirtualMouseMove(event?: PointerEvent) {
@@ -2263,11 +2401,21 @@ function endVirtualMouseMove(event?: PointerEvent) {
   virtualMouseMoveState = null;
 }
 
+function restoreMouseCameraSnapshot() {
+  if (!mouseCameraSnapshot) return;
+  const snapshot = mouseCameraSnapshot;
+  mouseCameraSnapshot = null;
+  setRemoteZoom(snapshot.scale, snapshot.tx, snapshot.ty);
+  viewportVersion.value += 1;
+}
+
 function closeMobilePanel() {
   stopMobileScroll();
   cancelVirtualLeftPress();
   clearPendingVirtualLeftTap();
   endVirtualMouseMove();
+  // 关闭虚拟鼠标（含返回、切换到其他面板）时恢复打开鼠标前的缩放与平移。
+  restoreMouseCameraSnapshot();
   clearTimeout(mobileImeCommitTimer);
   mobilePanel.value = 'none';
   mobileSettingsOpen.value = false;
@@ -2304,14 +2452,36 @@ function toggleMobilePanel(panel: Exclude<MobilePanel, 'none'>) {
     closeMobilePanel();
     return;
   }
-  stopMobileScroll();
+  if (mobilePanel.value === 'mouse') {
+    // 从鼠标面板切换到其他面板同样视为关闭虚拟鼠标。
+    stopMobileScroll();
+    cancelVirtualLeftPress();
+    clearPendingVirtualLeftTap();
+    endVirtualMouseMove();
+    restoreMouseCameraSnapshot();
+  } else {
+    stopMobileScroll();
+  }
   mobilePanel.value = panel;
   mobileSettingsOpen.value = false;
   if (panel === 'keyboard') {
     focusMobileIme();
   } else if (panel === 'mouse') {
     mobileImeRef.value?.blur();
-    nextTick(() => positionMobileMousePanel());
+    // 记录打开前视图；鼠标模式下自动平移及用户手动捏合/平移都在关闭时一并还原。
+    mouseCameraSnapshot = {
+      scale: remoteZoom.scale,
+      tx: remoteZoom.tx,
+      ty: remoteZoom.ty,
+    };
+    virtualCursor.x = touchLastPoint.x;
+    virtualCursor.y = touchLastPoint.y;
+    viewportVersion.value += 1;
+    nextTick(() => {
+      positionMobileMousePanel();
+      keepVirtualCursorInView();
+      viewportVersion.value += 1;
+    });
   } else {
     mobileImeRef.value?.blur();
   }
@@ -2420,6 +2590,8 @@ function cycleMobileQuality() {
 
 function startMobileScroll(direction: 'up' | 'down', event?: PointerEvent) {
   stopMobileScroll();
+  // 滚轮作用于虚拟光标所在位置：先把真实远端光标定位过去。
+  positionRemoteCursorAtVirtualPointer();
   mobileScrollDirection = direction;
   mobileScrollLongPress = false;
   if (event) {
@@ -2484,6 +2656,7 @@ function stopMobileScroll() {
 
 function mobileLeftClick() {
   if (isWatchMode.value) return;
+  positionRemoteCursorAtVirtualPointer();
   sendTouchBehavior(
     BilldDeskBehaviorEnum.pressButtonLeft,
     touchLastPoint.x,
@@ -2497,6 +2670,7 @@ function mobileLeftClick() {
 }
 
 function mobileDoubleClick() {
+  positionRemoteCursorAtVirtualPointer();
   sendTouchBehavior(
     BilldDeskBehaviorEnum.doubleClick,
     touchLastPoint.x,
@@ -2519,6 +2693,8 @@ function beginVirtualLeftHold() {
   }
   clearPendingVirtualLeftTap();
   virtualLeftLastTapAt = 0;
+  // 左键按下前才把真实远端光标同步到手机端独立光标位置。
+  positionRemoteCursorAtVirtualPointer();
   virtualLeftHeld.value = true;
   sendTouchBehavior(
     BilldDeskBehaviorEnum.pressButtonLeft,
@@ -2578,7 +2754,8 @@ function moveVirtualLeftPress(event: PointerEvent) {
   const dy = event.clientY - pointer.lastY;
   pointer.lastX = event.clientX;
   pointer.lastY = event.clientY;
-  if (dx || dy) moveRemotePointerByPixels(dx, dy);
+  // 按住左键拖动期间真实光标必须跟随，松开后继续保持拖动后的位置。
+  if (dx || dy) moveVirtualCursorByPixels(dx, dy, true);
 }
 
 function endVirtualLeftPress(event: PointerEvent) {
@@ -3419,6 +3596,33 @@ function cancelVirtualLeftPress(event?: PointerEvent) {
 }
 
 
+
+.mobile-virtual-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1180;
+  width: 20px;
+  height: 26px;
+  pointer-events: none;
+  transform-origin: 0 0;
+  will-change: transform;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.9));
+
+  svg {
+    display: block;
+    width: 20px;
+    height: 26px;
+    overflow: visible;
+  }
+
+  path {
+    fill: #ffd94f;
+    stroke: #17130a;
+    stroke-width: 1.45;
+    stroke-linejoin: round;
+  }
+}
 
 .mobile-mouse-panel {
   position: fixed;
