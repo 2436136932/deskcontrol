@@ -911,11 +911,13 @@ onMounted(() => {
   if (route.query.audioContentHint !== undefined) {
     currentAudioContentHint.value = String(route.query.audioContentHint);
   }
+  setNativeRemoteImmersive(true);
   init();
   window.addEventListener('resize', handleResize);
 });
 
 onUnmounted(() => {
+  setNativeRemoteImmersive(false);
   clearInterval(loopBilldDeskUpdateUserTimer.value);
   clearInterval(loopSignalRetryTimer);
   clearInterval(loopVideoReadyTimer);
@@ -1350,15 +1352,33 @@ function handleMouseWheel(event: WheelEvent) {
   }
 }
 
+function setNativeRemoteImmersive(enabled: boolean) {
+  if (!isAndroidShell) return;
+  try {
+    (window as any).DeskControlApp?.setRemoteImmersiveEnabled?.(enabled);
+  } catch (error) {
+    console.log('切换远程控制沉浸式状态栏失败', error);
+  }
+}
+
+/**
+ * 结束当前远程会话。Android 壳内只返回设备列表，不重载 WebView，
+ * 由原生桥恢复系统状态栏，应用进程保持在前台。
+ */
+function leaveRemoteControl() {
+  resetRemoteZoom();
+  setNativeRemoteImmersive(false);
+  networkStore.removeAllWsAndRtc();
+  router.replace({ name: routerName.remote });
+}
+
 function handleClose() {
+  if (!ipcRenderer) {
+    leaveRemoteControl();
+    return;
+  }
   resetRemoteZoom();
   networkStore.removeAllWsAndRtc();
-  if (!ipcRenderer) {
-    router.push({ name: routerName.remote });
-    setTimeout(() => {
-      windowReload();
-    }, 300);
-  }
 }
 
 function handleVideoElSize(videoEl, setWindowBounds = false) {

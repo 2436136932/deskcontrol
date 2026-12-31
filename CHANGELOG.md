@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.2.7 - 2026-12-31
+
+### Android 手机远控体验
+
+- 右侧“返回”：有操作/键盘/鼠标面板时保持先收起面板；无面板时改为**仅结束远程控制并返回应用内设备列表**，不再调用 `windowReload()` 重载 WebView。使用 `router.replace` 离开远控路由，清理 WebRTC、WebSocket、轮询与缩放状态，应用进程保持前台运行。
+- 操作面板“结束远程控制”复用同一应用内离开流程；桌面 Electron 的关闭逻辑保持原有行为。
+- Android 原生新增 `DeskControlApp.setRemoteImmersiveEnabled(boolean)` 桥接方法。远控页面挂载后隐藏系统状态栏，使用 `WindowInsetsController.hide(statusBars)` + `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`（Android 11+）或 `SYSTEM_UI_FLAG_FULLSCREEN | SYSTEM_UI_FLAG_IMMERSIVE_STICKY`（旧版）；普通查看不隐藏底部导航区域。
+- 从顶部边缘下滑可临时唤出状态栏，之后自动隐藏；应用从后台、系统弹窗或输入法恢复且重新获得焦点时，如仍处于远控页面会再次进入沉浸式。返回设备列表或组件卸载时恢复系统状态栏。
+
+### 版本
+
+- Android versionCode 21 / versionName 1.2.7；Windows 客户端、Web 管理台与服务端同步为 1.2.7。
+
 ## v1.2.6 - 2026-12-31
 
 ### 电脑端软件内更新进度

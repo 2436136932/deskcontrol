@@ -23,8 +23,10 @@ import android.os.Environment;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.JsResult;
 import android.webkit.HttpAuthHandler;
 import android.webkit.JavascriptInterface;
@@ -63,7 +65,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_MEDIA_PROJECTION = 41011;
     private static final int REQUEST_NOTIFICATION_PERMISSION = 41012;
     private WebView webView;
-    private String appVersion = "1.2.6";
+    private String appVersion = "1.2.7";
     private boolean pendingCaptureRequest = false;
     private static final String UPDATE_PREFS = "deskcontrol_update";
     private static final String UPDATE_ID_KEY = "download_id";
@@ -75,6 +77,7 @@ public class MainActivity extends Activity {
     private ProgressBar updateProgressBar;
     private TextView updateProgressText;
     private String updateProgressVersion = "";
+    private boolean remoteImmersiveEnabled = false;
     private final Runnable updateProgressPoller = new Runnable() {
         @Override
         public void run() {
@@ -253,6 +256,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void checkForUpdates() {
             mainHandler.post(() -> MainActivity.this.checkForUpdates(true));
+        }
+
+        @JavascriptInterface
+        public void setRemoteImmersiveEnabled(boolean enabled) {
+            mainHandler.post(() -> MainActivity.this.applyRemoteImmersiveMode(enabled));
         }
 
         @JavascriptInterface
@@ -512,6 +520,35 @@ public class MainActivity extends Activity {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    /**
+     * 远程控制页面进入沉浸式全屏：隐藏顶部系统状态栏，从顶部滑动可短暂显示。
+     * 返回应用内设备列表时恢复状态栏；不隐藏底部导航区域。
+     */
+    private void applyRemoteImmersiveMode(boolean enabled) {
+        remoteImmersiveEnabled = enabled;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller == null) return;
+            if (enabled) {
+                controller.setSystemBarsBehavior(
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.statusBars());
+            } else {
+                controller.show(WindowInsets.Type.statusBars());
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
+            }
+        } else {
+            View decor = getWindow().getDecorView();
+            int flags = decor.getSystemUiVisibility();
+            if (enabled) {
+                flags |= View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            } else {
+                flags &= ~(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            }
+            decor.setSystemUiVisibility(flags);
+        }
+    }
+
     private void dismissUpdateProgressDialog() {
         mainHandler.removeCallbacks(updateProgressPoller);
         AlertDialog dialog = updateProgressDialog;
@@ -697,6 +734,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (remoteImmersiveEnabled) applyRemoteImmersiveMode(true);
         if (waitingInstallPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && getPackageManager().canRequestPackageInstalls()) {
             waitingInstallPermission = false;
@@ -708,6 +746,13 @@ public class MainActivity extends Activity {
             showUpdateProgressDialog("");
             refreshUpdateProgress();
         }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        // 从通知栏、系统弹窗或输入法返回后，重新恢复沉浸式状态栏。
+        if (hasFocus && remoteImmersiveEnabled) applyRemoteImmersiveMode(true);
     }
 
     private static String normalizeVersion(String version) {
