@@ -132,7 +132,7 @@ pnpm run build           # 输出 server/dist
 
 - Android APK 使用 JDK 17、Android SDK Platform 35 与 Build-Tools 35.0.0 构建，源码位于 `android/`，离线前端资源来自 `dist-mobile/`。
 - Windows 打包使用 `electron-builder`。受信任发布可在环境或 CI secrets 中提供 `CSC_LINK` / `WIN_CSC_LINK` 与 `CSC_KEY_PASSWORD` / `WIN_CSC_KEY_PASSWORD`。本地自签证书签名的包只在信任该证书的设备上有效，不等同于商业 CA 签名。
-- 服务端通过进程环境变量读取 `DC_JWT_SECRET`、`DC_MYSQL_*`、`DC_REDIS_*`、`DC_TURN_URLS`、`DC_TURN_STATIC_SECRET`、`DC_TURN_TTL`（Docker Compose 部署时由部署目录的 `.env` 注入容器）。旧固定 `DC_TURN_USERNAME` / `DC_TURN_CREDENTIAL` 已废弃。
+- 服务端通过进程环境变量读取 `DC_JWT_SECRET`、`DC_MYSQL_*`、`DC_REDIS_*`、`DC_TURN_URLS`、`DC_TURN_STATIC_SECRET`、`DC_TURN_TTL` 与 `DC_PUBLIC_URL`（Docker Compose 部署时由部署目录的 `.env` 注入容器）。旧固定 `DC_TURN_USERNAME` / `DC_TURN_CREDENTIAL` 已废弃。安装脚本会根据域名或 IP 模式自动写入规范地址：域名模式为 `https://你的域名`，IP 模式为 `https://公网IP:8443`；旧部署可手动在环境文件中配置 `DC_PUBLIC_URL`。
 - 仓库不包含任何真实部署密钥、服务器私钥或管理员密码。
 
 ## 使用说明
@@ -204,7 +204,7 @@ https://203.0.113.10:8443
 管理台由每个服务器直接提供，地址为服务器根地址，仅管理员可登录。默认只有设备管理、用户管理、内存管理、服务器设置四个页签，管理员登录后全部请求使用 Bearer 令牌。
 
 - **用户管理**：新建、搜索、启用/停用、逐账号设备配额、重置密码、删除。
-- **连接地址**：管理员登录后，页面顶部显示当前服务器的客户端连接地址（即当前管理台访问源站，如 `https://desk.example.com` 或 IP 模式的 `https://IP:8443`），点击“复制地址”即可复制给客户端使用；不同部署实例显示各自地址。
+- **连接地址**：管理员登录后，页面顶部显示服务器规范的公网客户端连接地址，点击“复制地址”即可复制给客户端使用。地址优先取部署时写入的 `DC_PUBLIC_URL`：域名模式为 `https://你的域名`（默认 HTTPS 443 端口，不写 `:8443`），IP 模式为 `https://公网IP:8443`；因此即使管理员从旧 IP 入口登录，也会显示并复制安装时确定的推荐地址。若旧部署没有配置 `DC_PUBLIC_URL`，则回退显示当前管理台的访问源站。不同服务器按各自部署的域名或 IP 显示。
 - **设备管理**：查看全部已归属与匿名临时设备，重命名、停用/启用、踢下线、删除身份；停用或踢下线会让连接立即失效，踢下线默认冷却 30 秒。
 - **服务器设置**：注册开关、服务器显示名称、登录失败锁定策略、查看服务器 ID/协议版本；管理员可修改自己的用户名和密码，修改后保留当前会话、撤销其他管理会话。
 - **登录失败保护**：普通用户登录、管理员登录、临时设备密码校验均有 Redis 连续失败计数与定时锁定；管理员可在“服务器设置”配置连续输错次数（1–20）与锁定时长（1–1440 分钟）。登录成功或锁定期结束后自动清零。

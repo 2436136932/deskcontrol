@@ -57,6 +57,8 @@ services:
       DC_TURN_URLS: ${TURN_URLS}
       DC_TURN_STATIC_SECRET: ${TURN_STATIC_SECRET}
       DC_TURN_TTL: ${TURN_TTL:-3600}
+      # 安装脚本写入的规范公网访问地址（域名模式为 https://域名，IP 模式为 https://IP:8443）。
+      DC_PUBLIC_URL: ${PUBLIC_URL}
     depends_on:
       mysql:
         condition: service_healthy

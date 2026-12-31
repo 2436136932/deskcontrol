@@ -13,7 +13,7 @@
       class="center-card login-card"
     >
       <div class="brand">DeskControl <b>管理台</b></div>
-      <div class="muted">服务器管理端 · v1.2.3</div>
+      <div class="muted">服务器管理端 · v1.2.4</div>
       <template v-if="origin">
         <label>管理员账号</label>
         <input
@@ -409,7 +409,7 @@ const error = ref('');
 const origin = ref('');
 const token = ref(getAdminToken());
 const session = reactive({ username: '', mustChangePassword: false });
-const settings = reactive<any>({ name: '', serverId: '', apiVersion: '', registrationEnabled: false, loginMaxAttempts: 5, loginLockMinutes: 15 });
+const settings = reactive<any>({ name: '', serverId: '', apiVersion: '', publicUrl: '', registrationEnabled: false, loginMaxAttempts: 5, loginLockMinutes: 15 });
 const serverName = ref('');
 const serverNameEdit = ref('');
 const loginForm = reactive({ username: '', password: '' });
@@ -437,9 +437,12 @@ const logMessage = ref('');
 const logLoading = ref(false);
 const addressCopied = ref(false);
 let addressCopiedTimer: ReturnType<typeof setTimeout> | undefined;
-const connectionAddress = computed(() =>
-  String(origin.value || adminOrigin() || window.location.origin || '').replace(/\/+$/, '')
-);
+const connectionAddress = computed(() => {
+  // 优先使用部署时写入的规范公网地址，避免管理员从旧 IP 入口登录时把旧地址复制给客户端。
+  const canonical = String(settings.publicUrl || '').trim().replace(/\/+$/, '');
+  if (/^https?:\/\/[^\s]+$/i.test(canonical)) return canonical;
+  return String(origin.value || adminOrigin() || window.location.origin || '').replace(/\/+$/, '');
+});
 
 const filteredDevices = computed(() => {
   const q = deviceSearch.value.toLowerCase();

@@ -265,10 +265,13 @@ export const accountService = {
     const staticSecret = process.env.DC_TURN_STATIC_SECRET || process.env.DC_TURN_SECRET || '';
     const ttl = Math.max(60, Math.min(86400, Number(process.env.DC_TURN_TTL || 3600)));
     const iceServers = buildTurnIceServers(urls, staticSecret, ttl);
+    const configuredPublicUrl = String(process.env.DC_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+    const publicUrl = /^https?:\/\/[^\s]+$/i.test(configuredPublicUrl) ? configuredPublicUrl : '';
     return {
       serverId: row.server_id,
       name: row.name,
       apiVersion: ACCOUNT_API_VERSION,
+      publicUrl,
       registrationEnabled: Boolean(row.registration_enabled),
       accountDevices: ['windows', 'android'],
       iceServers,
