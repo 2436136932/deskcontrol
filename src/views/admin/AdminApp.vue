@@ -13,7 +13,7 @@
       class="center-card login-card"
     >
       <div class="brand">DeskControl <b>管理台</b></div>
-      <div class="muted">服务器管理端 · v1.2.8</div>
+      <div class="muted">服务器管理端 · v1.2.9</div>
       <template v-if="origin">
         <label>管理员账号</label>
         <input
@@ -141,7 +141,7 @@
 
         <section v-if="tab === 'devices'">
           <div class="section-head">
-            <div><h2>设备管理</h2><p>包括用户设备与未登录账号的匿名临时被控设备。停用后自有连接和临时协助都会失效；踢下线默认冷却 30 秒。</p></div>
+            <div><h2>设备管理</h2><p>包括用户设备与未登录账号的匿名临时被控设备。停用后自有连接和临时协助都会失效；踢下线默认冷却 30 秒。旧版客户端可能留下多条离线历史身份，可按状态筛选后清理。</p></div>
             <button class="btn" :disabled="busy" @click="refreshAll">刷新</button>
           </div>
           <div class="filters">
@@ -151,6 +151,13 @@
               <option value="owned">已归属账号</option>
               <option value="anonymous">匿名临时设备</option>
             </select>
+            <select v-model="deviceStatus" class="input">
+              <option value="all">全部状态</option>
+              <option value="online">在线</option>
+              <option value="offline">离线</option>
+              <option value="legacy">旧版离线匿名身份</option>
+            </select>
+            <button class="btn" :disabled="busy" @click="cleanupLegacyDevices">清理旧版离线身份</button>
           </div>
           <div class="device-grid">
             <article v-for="dev in filteredDevices" :key="dev.uuid" class="device-card" :class="{ off: !dev.enabled }">
@@ -167,7 +174,7 @@
                 <span v-if="dev.ownerUsername" class="small muted"> · 账号在线状态 {{ dev.accountOnline ? '在线' : '离线' }}</span>
               </div>
               <div class="device-meta">
-                临时密码规则：{{ ruleLabel(dev.tempRule, dev.tempIntervalMinutes) }} · 最近更新时间：{{ dev.tempUpdatedAt || '—' }}
+                临时密码规则：{{ ruleLabel(dev.tempRule, dev.tempIntervalMinutes) }} · 最近更新时间：{{ dev.tempUpdatedAt || '—' }} · 身份类型：{{ dev.installationBound ? '安装身份' : '旧版身份（无安装标识）' }}
               </div>
               <div class="device-actions">
                 <button class="btn tiny" :disabled="busy" @click="toggleDevice(dev)">{{ dev.enabled ? '停用设备' : '启用设备' }}</button>
@@ -425,6 +432,7 @@ const resetUser = ref<any>(null);
 const resetPasswordValue = ref('');
 const deviceSearch = ref('');
 const deviceScope = ref<'all' | 'owned' | 'anonymous'>('all');
+const deviceStatus = ref<'all' | 'online' | 'offline' | 'legacy'>('all');
 let devicePollTimer: ReturnType<typeof setInterval> | undefined;
 let deviceRefreshing = false;
 const systemOverview = ref<any>(null);
@@ -449,6 +457,9 @@ const filteredDevices = computed(() => {
   return devices.value.filter((d) => {
     if (deviceScope.value === 'owned' && !d.ownerId) return false;
     if (deviceScope.value === 'anonymous' && d.ownerId) return false;
+    if (deviceStatus.value === 'online' && !d.online) return false;
+    if (deviceStatus.value === 'offline' && d.online) return false;
+    if (deviceStatus.value === 'legacy' && (d.installationBound || d.ownerId || d.online || !d.enabled)) return false;
     if (!q) return true;
     return `${d.name} ${d.remark || ''} ${d.uuid} ${d.ownerUsername || ''}`.toLowerCase().includes(q);
   });
@@ -852,8 +863,24 @@ async function renameDevice(dev: any) {
 }
 
 function deleteDevice(dev: any) {
-  if (!window.confirm(`删除设备身份 ${dev.uuid}？该设备下次启动客户端时会重新生成身份；已有登录会话会断开。`)) return;
+  if (!window.confirm(`删除设备身份 ${dev.uuid}？删除后已有连接会断开，该设备下次启动会重新登记；此操作不可撤销。`)) return;
   return runAction(() => adminRequest(`/devices/${encodeURIComponent(dev.uuid)}`, { method: 'DELETE' }), '设备身份已删除');
+}
+
+function cleanupLegacyDevices() {
+  const count = devices.value.filter((d) => !d.installationBound && !d.ownerId && d.enabled && !d.online).length;
+  if (!count) {
+    (window as any).$message?.info?.('没有可清理的旧版离线匿名身份');
+    return;
+  }
+  if (!window.confirm(`清理 ${count} 条旧版客户端遗留的离线匿名身份？\n\n只删除没有安装身份标识、未归属账号且当前离线的记录；在线设备和已归属账号的设备不会受影响。`)) return;
+  return runAction(
+    () => adminRequest('/devices/cleanup-legacy', { method: 'POST', body: {} }).then((res: any) => {
+      if (res?.skipped) (window as any).$message?.info?.(`另有 ${res.skipped} 条设备刚刚上线，已保留`);
+      return res;
+    }),
+    '旧版离线身份已清理'
+  );
 }
 
 function toggleRegistration() {

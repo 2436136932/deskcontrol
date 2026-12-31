@@ -52,6 +52,7 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -65,10 +66,12 @@ public class MainActivity extends Activity {
     private static final int REQUEST_MEDIA_PROJECTION = 41011;
     private static final int REQUEST_NOTIFICATION_PERMISSION = 41012;
     private WebView webView;
-    private String appVersion = "1.2.8";
+    private String appVersion = "1.2.9";
     private boolean pendingCaptureRequest = false;
     private static final String UPDATE_PREFS = "deskcontrol_update";
     private static final String UPDATE_ID_KEY = "download_id";
+    private static final String IDENTITY_PREFS = "deskcontrol_device_identity";
+    private static final String IDENTITY_KEY = "installation_id";
     private long updateDownloadId = -1;
     private Uri pendingInstallUri;
     private boolean waitingInstallPermission = false;
@@ -273,6 +276,30 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
+
+        @JavascriptInterface
+        public String getInstallationId() {
+            return MainActivity.this.getOrCreateInstallationId(false);
+        }
+
+        @JavascriptInterface
+        public String resetInstallationId() {
+            return MainActivity.this.getOrCreateInstallationId(true);
+        }
+    }
+
+    private synchronized String getOrCreateInstallationId(boolean reset) {
+        android.content.SharedPreferences prefs = getSharedPreferences(IDENTITY_PREFS, MODE_PRIVATE);
+        String value = reset ? "" : prefs.getString(IDENTITY_KEY, "");
+        if (value == null || !value.matches("[a-f0-9]{64}")) {
+            byte[] bytes = new byte[32];
+            new SecureRandom().nextBytes(bytes);
+            StringBuilder builder = new StringBuilder(64);
+            for (byte item : bytes) builder.append(String.format(Locale.US, "%02x", item & 0xff));
+            value = builder.toString();
+            prefs.edit().putString(IDENTITY_KEY, value).commit();
+        }
+        return value;
     }
 
     private final class NativeHostBridge {

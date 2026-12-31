@@ -558,10 +558,35 @@ class AccountController {
     if (!rows.length) throw new CustomError('设备不存在', 404, 404);
     await svc.disconnectDevice(uuid);
     await sequelize.query(
-      'UPDATE desk_user SET status = 0, owner_id = NULL, deleted_at = NOW(), updated_at = NOW() WHERE uuid = :uuid',
+      `UPDATE desk_user SET status = 0, owner_id = NULL, installation_id_hash = NULL,
+       deleted_at = NOW(), updated_at = NOW() WHERE uuid = :uuid`,
       { replacements: { uuid } }
     );
     successHandler({ ctx, data: { ok: true } });
+    await next();
+  };
+
+  /** 清理旧版客户端留下的离线匿名历史身份：只处理启用中、无归属、无安装身份哈希且当前不在线的记录。 */
+  adminCleanupLegacyDevices = async (ctx: ParameterizedContext, next) => {
+    await this.requireAdmin(ctx);
+    const rows: any[] = await sequelize.query(
+      `SELECT id, uuid, owner_id FROM desk_user
+       WHERE deleted_at IS NULL AND installation_id_hash IS NULL AND owner_id IS NULL AND status = 1`,
+      { type: QueryTypes.SELECT }
+    );
+    let removed = 0;
+    for (const row of rows) {
+      const socketId = await svc.getLegacyReceiver(row.uuid);
+      const accountOnline = row.owner_id ? await svc.isAccountOnline(row.uuid) : false;
+      if (socketId || accountOnline) continue;
+      await svc.disconnectDevice(row.uuid);
+      await sequelize.query(
+        'UPDATE desk_user SET status = 0, owner_id = NULL, deleted_at = NOW(), updated_at = NOW() WHERE id = :id',
+        { replacements: { id: row.id } }
+      );
+      removed += 1;
+    }
+    successHandler({ ctx, data: { removed, skipped: rows.length - removed } });
     await next();
   };
 

@@ -46,6 +46,8 @@ export const IPC_EVENT = {
   checkAppUpdate: 'checkAppUpdate',
   getAppUpdateProgress: 'getAppUpdateProgress',
   updateProgress: 'updateProgress',
+  getDeviceInstallationId: 'getDeviceInstallationId',
+  resetDeviceInstallationId: 'resetDeviceInstallationId',
 
   response_commonTest: 'response_commonTest',
   response_powerSaveBlockerStart: 'response_powerSaveBlockerStart',

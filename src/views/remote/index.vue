@@ -273,7 +273,6 @@ import { useRoute } from 'vue-router';
 import {
   fetchDeskUserCreate,
   fetchDeskUserLinkVerify,
-  fetchDeskUserLogin,
   fetchFindReceiverByUuid,
 } from '@/api/deskUser';
 import { accountRequest } from '@/api/account';
@@ -317,6 +316,11 @@ import {
 } from '@/utils';
 import { WebRTCClass } from '@/utils/network/webRTC';
 import { getAxiosBaseUrl } from '@/utils/localStorage/app';
+import {
+  getInstallationId,
+  resetInstallationId,
+  serverIdentityKey,
+} from '@/utils/deviceIdentity';
 import PwdModalCpt from '@/views/remote/pwdModal.vue';
 
 const route = useRoute();
@@ -775,45 +779,82 @@ function handleInitIpcRendererOn() {
   ipcRendererOn(IPC_EVENT.response_getScreenStream, responseGetScreenStream);
 }
 
+function activeIdentityKey() {
+  return serverIdentityKey(accountStore.active);
+}
+
+function saveCurrentIdentity() {
+  const key = cacheStore.activeIdentityKey;
+  if (!key || !cacheStore.deskUserUuid || !cacheStore.deskUserPassword) return;
+  cacheStore.serverIdentities[key] = {
+    uuid: cacheStore.deskUserUuid,
+    password: cacheStore.deskUserPassword,
+    hostToken: cacheStore.deviceHostToken,
+    ownerBound: cacheStore.ownerBound,
+  };
+}
+
+/** 切换服务器时只切换当前展示的设备身份，各服务器已保存的身份继续保留。 */
+function applyStoredIdentity() {
+  const key = activeIdentityKey();
+  const saved = key ? cacheStore.serverIdentities[key] : undefined;
+  cacheStore.activeIdentityKey = key;
+  cacheStore.deskUserUuid = saved?.uuid || '';
+  cacheStore.deskUserPassword = saved?.password || '';
+  cacheStore.deviceHostToken = saved?.hostToken || '';
+  cacheStore.ownerBound = Boolean(saved?.ownerBound);
+}
+
+function applyIdentityFromResponse(data: any) {
+  cacheStore.deskUserUuid = data.uuid || '';
+  cacheStore.deskUserPassword = data.password || '';
+  cacheStore.deviceHostToken = data.hostToken || '';
+  originalPassword.value = cacheStore.deskUserPassword;
+  roomId.value = cacheStore.deskUserUuid;
+  saveCurrentIdentity();
+}
+
+/** 旧版升级时沿用本地已有身份；切换服务器时切换到该服务器保存的身份。 */
+function ensureActiveIdentity() {
+  const key = activeIdentityKey();
+  if (!cacheStore.activeIdentityKey && cacheStore.deskUserUuid) {
+    cacheStore.activeIdentityKey = key;
+    saveCurrentIdentity();
+    return;
+  }
+  if (cacheStore.activeIdentityKey !== key) applyStoredIdentity();
+  else cacheStore.activeIdentityKey = key;
+}
+
 async function initDeskUser() {
   try {
-    if (!cacheStore.deskUserUuid || !cacheStore.deskUserPassword) {
-      const res = await fetchDeskUserCreate();
-      if (res.code === 200) {
-        cacheStore.deskUserUuid = res.data.uuid!;
-        cacheStore.deskUserPassword = res.data.password!;
-        cacheStore.deviceHostToken = (res.data as any).hostToken || '';
-        originalPassword.value = res.data.password!;
-        roomId.value = cacheStore.deskUserUuid;
-      }
-    } else {
-      const res = await fetchDeskUserLogin({
-        uuid: cacheStore.deskUserUuid,
-        password: cacheStore.deskUserPassword,
-      });
-      if (res.code === 200) {
-        originalPassword.value = cacheStore.deskUserPassword;
-        roomId.value = cacheStore.deskUserUuid;
-      } else if (!cacheStore.deviceHostToken) {
-        // v1.1.0 更换了全新服务器：旧版缓存的匿名身份会失效，自动建立新身份。
-        const created = await fetchDeskUserCreate();
-        if (created.code === 200) {
-          cacheStore.deskUserUuid = created.data.uuid!;
-          cacheStore.deskUserPassword = created.data.password!;
-          cacheStore.deviceHostToken = (created.data as any).hostToken || '';
-          originalPassword.value = created.data.password!;
-          roomId.value = cacheStore.deskUserUuid;
-        }
-      } else {
-        // 自动更新规则可能已轮换密码；设置面板会通过本机密钥同步最新密码。
-        originalPassword.value = cacheStore.deskUserPassword;
-        roomId.value = cacheStore.deskUserUuid;
-      }
+    ensureActiveIdentity();
+    // 原生安装身份在服务端幂等映射到同一条设备记录：首次启动会创建，
+    // 之后重连、退出登录、缓存丢失或临时密码被轮换都恢复原身份并取回最新密码。
+    // 旧版升级时额外携带本机 uuid + hostToken，服务端校验后迁移绑定到安装身份。
+    const installationId = await getInstallationId();
+    const created = await fetchDeskUserCreate({
+      installationId,
+      uuid: cacheStore.deskUserUuid || undefined,
+      hostToken: cacheStore.deviceHostToken || undefined,
+    });
+    if (created.code === 200 && created.data?.uuid) {
+      applyIdentityFromResponse(created.data);
     }
   } catch (error) {
     console.log(error);
   }
 }
+
+watch(
+  () => [
+    cacheStore.deskUserUuid,
+    cacheStore.deskUserPassword,
+    cacheStore.deviceHostToken,
+    cacheStore.ownerBound,
+  ],
+  () => saveCurrentIdentity()
+);
 
 async function handleUpdatePassword() {
   try {
@@ -1024,20 +1065,46 @@ function changeDebugUrl() {
 }
 
 async function handleResetDeskuuid() {
+  if (!window.confirm('重置本机设备身份？设备代码和临时密码会更换，当前账号需要重新登记这台设备。')) {
+    return;
+  }
   if (cacheStore.ownerBound && accountStore.active?.token) {
     try {
-      await accountRequest(
-        accountStore.active.origin,
-        `/dc/devices/${encodeURIComponent(cacheStore.deskUserUuid)}`,
-        { method: 'DELETE', token: accountStore.active.token }
-      );
+      if (cacheStore.deviceHostToken && cacheStore.deskUserUuid) {
+        await accountRequest(accountStore.active.origin, '/desk_user/delete_identity', {
+          method: 'POST',
+          headers: { 'X-DeskControl-Host': cacheStore.deviceHostToken },
+          body: { uuid: cacheStore.deskUserUuid },
+        });
+      } else {
+        await accountRequest(
+          accountStore.active.origin,
+          `/dc/devices/${encodeURIComponent(cacheStore.deskUserUuid)}`,
+          { method: 'DELETE', token: accountStore.active.token }
+        );
+      }
     } catch (error) {
       // 旧设备已不存在时继续生成本机新身份。
+    }
+  } else if (cacheStore.deviceHostToken && cacheStore.deskUserUuid && accountStore.active?.origin) {
+    try {
+      await accountRequest(accountStore.active.origin, '/desk_user/delete_identity', {
+        method: 'POST',
+        headers: { 'X-DeskControl-Host': cacheStore.deviceHostToken },
+        body: { uuid: cacheStore.deskUserUuid },
+      });
+    } catch (error) {
+      // 匿名旧身份作废失败不影响本机生成新身份。
     }
   }
   cacheStore.deskUserUuid = '';
   cacheStore.deskUserPassword = '';
   cacheStore.deviceHostToken = '';
+  cacheStore.ownerBound = false;
+  const key = activeIdentityKey();
+  if (key) delete cacheStore.serverIdentities[key];
+  cacheStore.activeIdentityKey = key;
+  await resetInstallationId();
   await initDeskUser();
   windowReload();
 }
@@ -1183,13 +1250,11 @@ function handleAccountChanged() {
 }
 
 async function handleServerActivated() {
+  saveCurrentIdentity();
   clearInterval(loopBilldDeskUpdateUserTimer.value);
   networkStore.removeAllWsAndRtc();
   if (isAndroidShell) stopAndroidCanvasHost();
-  cacheStore.deskUserUuid = '';
-  cacheStore.deskUserPassword = '';
-  cacheStore.deviceHostToken = '';
-  cacheStore.ownerBound = false;
+  applyStoredIdentity();
   cacheStore.remoteDeskUserUuid = '';
   cacheStore.remoteDeskUserPassword = '';
   cacheStore.remoteTargetPlatform = '';
@@ -1203,6 +1268,11 @@ function handleServerCleared() {
   clearInterval(loopBilldDeskUpdateUserTimer.value);
   networkStore.removeAllWsAndRtc();
   if (isAndroidShell) stopAndroidCanvasHost();
+  cacheStore.deskUserUuid = '';
+  cacheStore.deskUserPassword = '';
+  cacheStore.deviceHostToken = '';
+  cacheStore.ownerBound = false;
+  cacheStore.activeIdentityKey = '';
   roomId.value = '';
   loading.value = false;
 }

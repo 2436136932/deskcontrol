@@ -3,7 +3,6 @@ import { ParameterizedContext } from 'koa';
 import successHandler from '@/app/handler/success-handle';
 import { COMMON_HTTP_CODE } from '@/constant';
 import { CustomError } from '@/model/customError.model';
-import deskUserModel from '@/model/deskUser.model';
 import accountService from '@/service/account.service';
 
 /**
@@ -46,12 +45,17 @@ class LegacyController {
   };
 
   create = async (ctx: ParameterizedContext, next) => {
-    const uuid = accountService.randomDevicePassword();
-    const password = accountService.randomDevicePassword();
-    const result = await deskUserModel.create({ uuid, password, status: 1 });
-    const hostToken = await accountService.registerDeviceHost(uuid);
-    const raw: any = typeof (result as any).toJSON === 'function' ? (result as any).toJSON() : result;
-    successHandler({ ctx, data: { ...raw, hostToken } });
+    const payload = ctx.request.body && typeof ctx.request.body === 'object' ? ctx.request.body : {};
+    const identity = await accountService.createDeviceIdentity(payload);
+    successHandler({ ctx, data: identity });
+    await next();
+  };
+
+  deleteIdentity = async (ctx: ParameterizedContext, next) => {
+    const uuid = String(ctx.request.body?.uuid || ctx.query?.uuid || '');
+    const hostToken = String(ctx.request.headers['x-deskcontrol-host'] || '');
+    await accountService.deleteOwnDeviceIdentity(uuid, hostToken);
+    successHandler({ ctx, data: { ok: true } });
     await next();
   };
 

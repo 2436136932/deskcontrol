@@ -13,8 +13,22 @@ export function fetchDeskUserLinkVerify(data: IDeskUser) {
   return request.post(`/desk_user/link_verify`, data);
 }
 
-export function fetchDeskUserCreate() {
-  return request.post<IDeskUser>(`/desk_user/create`);
+export interface DeskUserIdentityPayload {
+  installationId?: string;
+  uuid?: string;
+  hostToken?: string;
+}
+
+export interface DeskUserIdentity extends IDeskUser {
+  hostToken?: string;
+  owner_id?: number | null;
+  device_name?: string;
+  platform?: string;
+  app_version?: string;
+}
+
+export function fetchDeskUserCreate(data: DeskUserIdentityPayload = {}) {
+  return request.post<DeskUserIdentity>(`/desk_user/create`, data);
 }
 
 export function fetchDeskUserUpdateByUuid(data: IDeskUser) {

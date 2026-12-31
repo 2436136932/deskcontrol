@@ -2,6 +2,13 @@ import { defineStore } from 'pinia';
 
 import { LS_KEY_PREFIX } from '@/constant';
 
+export type ServerDeviceIdentity = {
+  uuid: string;
+  password: string;
+  hostToken: string;
+  ownerBound: boolean;
+};
+
 export type PiniaCacheRootState = {
   muted: boolean;
   volume: number;
@@ -18,6 +25,8 @@ export type PiniaCacheRootState = {
   deskUserPassword: string;
   deviceHostToken: string;
   ownerBound: boolean;
+  activeIdentityKey: string;
+  serverIdentities: Record<string, ServerDeviceIdentity>;
   iceServers: any[];
   remoteDeskUserUuid: string;
   remoteDeskUserPassword: string;
@@ -42,6 +51,8 @@ export const usePiniaCacheStore = defineStore(`${LS_KEY_PREFIX}pinia-cache`, {
       deskUserPassword: '',
       deviceHostToken: '',
       ownerBound: false,
+      activeIdentityKey: '',
+      serverIdentities: {},
       iceServers: [],
       remoteDeskUserUuid: '',
       remoteDeskUserPassword: '',

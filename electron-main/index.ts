@@ -1,4 +1,5 @@
 import { spawn } from 'child_process';
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -215,6 +216,38 @@ if (!app.isPackaged) {
   } catch (error) {
     console.log('便携数据目录不可写，使用系统默认目录', error);
   }
+}
+
+// 安装身份独立于便携数据目录和 WebView 缓存，使用系统级应用数据目录，
+// 这样移动便携 EXE、清理 EXE 同级缓存或退出账号都不会改变这台设备的身份。
+const deviceIdentityDir = app.isPackaged
+  ? path.join(app.getPath('appData'), 'DeskControl')
+  : path.join(__dirname, '..', '.selfhost', 'data', 'client-profile');
+const deviceIdentityFile = path.join(deviceIdentityDir, 'device-identity.json');
+
+function readOrCreateInstallationId(reset = false) {
+  let current = '';
+  if (!reset) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(deviceIdentityFile, 'utf8'));
+      const value = String(parsed?.installationId || '').trim().toLowerCase();
+      if (/^[a-f0-9]{64}$/.test(value)) current = value;
+    } catch (error) {
+      // 首次启动或文件损坏时重新生成。
+    }
+  }
+  if (!current) {
+    current = crypto.randomBytes(32).toString('hex');
+    fs.mkdirSync(deviceIdentityDir, { recursive: true });
+    const tempFile = `${deviceIdentityFile}.${process.pid}.tmp`;
+    fs.writeFileSync(
+      tempFile,
+      JSON.stringify({ installationId: current, updatedAt: new Date().toISOString() }),
+      { mode: 0o600 }
+    );
+    fs.renameSync(tempFile, deviceIdentityFile);
+  }
+  return current;
 }
 
 function normalizeVersion(version: string) {
@@ -777,6 +810,46 @@ function main() {
         console.log(error);
       }
       return { requestId: reqData?.requestId, data: { hostname }, code: 0 };
+    }
+  );
+
+  ipcMain.handle(
+    IPC_EVENT.getDeviceInstallationId,
+    (_event, reqData: IIpcRendererData) => {
+      try {
+        return {
+          requestId: reqData?.requestId,
+          data: { installationId: readOrCreateInstallationId(false) },
+          code: 0,
+        };
+      } catch (error: any) {
+        return {
+          requestId: reqData?.requestId,
+          data: {},
+          msg: error?.message || '读取本机设备身份失败',
+          code: 1,
+        };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    IPC_EVENT.resetDeviceInstallationId,
+    (_event, reqData: IIpcRendererData) => {
+      try {
+        return {
+          requestId: reqData?.requestId,
+          data: { installationId: readOrCreateInstallationId(true) },
+          code: 0,
+        };
+      } catch (error: any) {
+        return {
+          requestId: reqData?.requestId,
+          data: {},
+          msg: error?.message || '重置本机设备身份失败',
+          code: 1,
+        };
+      }
     }
   );
 

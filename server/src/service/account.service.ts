@@ -107,6 +107,7 @@ function publicDevice(row: any, online = false) {
     tempUpdatedAt: row.temp_updated_at || null,
     lastSeenAt: row.last_seen_at || null,
     createdAt: row.created_at,
+    installationBound: Boolean(row.installation_id_hash),
   };
 }
 
@@ -220,6 +221,7 @@ export const accountService = {
     await this.addColumnIfMissing('desk_user', 'platform', "VARCHAR(16) NOT NULL DEFAULT 'windows'");
     await this.addColumnIfMissing('desk_user', 'app_version', "VARCHAR(32) NOT NULL DEFAULT ''");
     await this.addColumnIfMissing('desk_user', 'host_key_hash', 'CHAR(64) NULL');
+    await this.addColumnIfMissing('desk_user', 'installation_id_hash', 'CHAR(64) NULL');
     await this.addColumnIfMissing('desk_user', 'temp_rule', "VARCHAR(16) NOT NULL DEFAULT 'manual'");
     await this.addColumnIfMissing('desk_user', 'temp_interval_minutes', 'INT NOT NULL DEFAULT 0');
     await this.addColumnIfMissing('desk_user', 'temp_next_rotate_at', 'DATETIME NULL');
@@ -231,6 +233,15 @@ export const accountService = {
     );
     if (!indexes.length) {
       await sequelize.query('ALTER TABLE desk_user ADD INDEX idx_desk_user_owner (owner_id)');
+    }
+    const installationIndexes: any[] = await sequelize.query(
+      "SHOW INDEX FROM desk_user WHERE Key_name = 'uq_desk_user_installation'",
+      { type: QueryTypes.SELECT }
+    );
+    if (!installationIndexes.length) {
+      await sequelize.query(
+        'ALTER TABLE desk_user ADD UNIQUE INDEX uq_desk_user_installation (installation_id_hash)'
+      );
     }
 
     const metas: any[] = await sequelize.query('SELECT * FROM dc_server_meta WHERE id = 1', {
@@ -494,14 +505,129 @@ export const accountService = {
     await this.clearAccountPresence(uuid);
   },
 
-  async registerDeviceHost(uuid: string) {
+  async registerDeviceHost(uuid: string, resetTempConfig = true) {
     const hostToken = randomToken(24);
-    await sequelize.query(
-      `UPDATE desk_user SET host_key_hash = :hash, temp_rule = 'manual', temp_interval_minutes = 0,
-       temp_next_rotate_at = NULL, temp_updated_at = NOW() WHERE uuid = :uuid`,
-      { replacements: { hash: sha256(hostToken), uuid } }
-    );
+    if (resetTempConfig) {
+      await sequelize.query(
+        `UPDATE desk_user SET host_key_hash = :hash, temp_rule = 'manual', temp_interval_minutes = 0,
+         temp_next_rotate_at = NULL, temp_updated_at = NOW() WHERE uuid = :uuid`,
+        { replacements: { hash: sha256(hostToken), uuid } }
+      );
+    } else {
+      // 恢复已存在设备时只轮换本机管理密钥，保留用户已设置的临时密码刷新规则。
+      await sequelize.query(
+        'UPDATE desk_user SET host_key_hash = :hash WHERE uuid = :uuid',
+        { replacements: { hash: sha256(hostToken), uuid } }
+      );
+    }
     return hostToken;
+  },
+
+  async findDeviceByInstallationHash(hash: string) {
+    const rows: any[] = await sequelize.query(
+      'SELECT * FROM desk_user WHERE installation_id_hash = :hash LIMIT 1',
+      { replacements: { hash }, type: QueryTypes.SELECT }
+    );
+    return rows[0] || null;
+  },
+
+  /**
+   * 创建或恢复设备身份。installationId 是客户端原生持久化的高熵随机密钥，
+   * 服务端只保存 SHA-256；同一安装身份重复请求始终返回同一条 desk_user。
+   * 旧版升级时可用原设备 uuid + hostToken 证明所有权并绑定到安装身份。
+   */
+  async createDeviceIdentity(payload: any = {}) {
+    const rawInstallationId = String(payload?.installationId || '').trim().toLowerCase();
+    const identityPayload = (row: any, hostToken: string) => ({
+      id: Number(row.id),
+      uuid: row.uuid,
+      password: row.password,
+      status: Number(row.status),
+      owner_id: row.owner_id ?? null,
+      device_name: row.device_name || '',
+      platform: row.platform || 'windows',
+      app_version: row.app_version || '',
+      hostToken,
+    });
+
+    if (!rawInstallationId) {
+      // 兼容尚未升级的旧客户端：仍按原行为创建新的匿名设备身份。
+      const uuid = randomDevicePassword();
+      const password = randomDevicePassword();
+      await sequelize.query(
+        'INSERT INTO desk_user (uuid, password, status, created_at, updated_at) VALUES (:uuid, :password, 1, NOW(), NOW())',
+        { replacements: { uuid, password } }
+      );
+      const rows: any[] = await sequelize.query(
+        'SELECT * FROM desk_user WHERE uuid = :uuid LIMIT 1',
+        { replacements: { uuid }, type: QueryTypes.SELECT }
+      );
+      const hostToken = await this.registerDeviceHost(uuid);
+      return identityPayload(rows[0], hostToken);
+    }
+
+    if (!/^[a-f0-9]{64}$/.test(rawInstallationId)) {
+      throw new CustomError('安装身份格式无效', 400, 400);
+    }
+    const hash = sha256(rawInstallationId);
+    let row = await this.findDeviceByInstallationHash(hash);
+
+    if (!row) {
+      const legacyUuid = String(payload?.uuid || '').trim();
+      const legacyHostToken = String(payload?.hostToken || '');
+      if (legacyUuid && legacyHostToken) {
+        const legacyRows: any[] = await sequelize.query(
+          'SELECT * FROM desk_user WHERE uuid = :uuid AND deleted_at IS NULL LIMIT 1',
+          { replacements: { uuid: legacyUuid }, type: QueryTypes.SELECT }
+        );
+        const legacy = legacyRows[0];
+        if (
+          legacy &&
+          !legacy.installation_id_hash &&
+          legacy.host_key_hash &&
+          legacy.host_key_hash === sha256(legacyHostToken)
+        ) {
+          try {
+            await sequelize.query(
+              'UPDATE desk_user SET installation_id_hash = :hash WHERE id = :id AND installation_id_hash IS NULL',
+              { replacements: { hash, id: legacy.id } }
+            );
+          } catch (error: any) {
+            if (error?.parent?.code !== 'ER_DUP_ENTRY' && error?.original?.code !== 'ER_DUP_ENTRY') {
+              throw error;
+            }
+          }
+          row = await this.findDeviceByInstallationHash(hash);
+        }
+      }
+    }
+
+    if (!row) {
+      const uuid = randomDevicePassword();
+      const password = randomDevicePassword();
+      try {
+        await sequelize.query(
+          'INSERT INTO desk_user (uuid, password, status, installation_id_hash, created_at, updated_at) VALUES (:uuid, :password, 1, :hash, NOW(), NOW())',
+          { replacements: { uuid, password, hash } }
+        );
+      } catch (error: any) {
+        if (error?.parent?.code !== 'ER_DUP_ENTRY' && error?.original?.code !== 'ER_DUP_ENTRY') {
+          throw error;
+        }
+      }
+      row = await this.findDeviceByInstallationHash(hash);
+    }
+
+    if (!row) throw new CustomError('创建本机设备身份失败', 500, 500);
+    if (row.deleted_at) {
+      throw new CustomError('设备身份已失效，请在客户端设置中重置本机设备身份', 410, 410);
+    }
+    if (Number(row.status) !== 1) {
+      throw new CustomError('这台设备已被管理员停用', 403, 403);
+    }
+    // 已存在身份（含旧版迁移）恢复时保留用户设置的临时密码刷新规则。
+    const hostToken = await this.registerDeviceHost(row.uuid, false);
+    return identityPayload(row, hostToken);
   },
 
   async requireDeviceHost(uuid: string, hostToken: string) {
@@ -514,6 +640,18 @@ export const accountService = {
       throw new CustomError('本机管理凭据已失效，请重新生成设备身份', 403, 403);
     }
     return row;
+  },
+
+  /** 仅在本机设备持有 hostToken 时允许其主动作废旧身份（客户端“重置本机设备身份”）。 */
+  async deleteOwnDeviceIdentity(uuid: string, hostToken: string) {
+    const row = await this.requireDeviceHost(uuid, hostToken);
+    await this.disconnectDevice(row.uuid);
+    await sequelize.query(
+      `UPDATE desk_user SET status = 0, owner_id = NULL, installation_id_hash = NULL,
+       deleted_at = NOW(), updated_at = NOW() WHERE id = :id`,
+      { replacements: { id: row.id } }
+    );
+    return true;
   },
 
   async rotateTempPassword(row: any) {

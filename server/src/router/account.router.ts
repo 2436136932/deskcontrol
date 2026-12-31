@@ -39,5 +39,6 @@ router.get('/admin/devices', accountController.adminDevices);
 router.put('/admin/devices/:uuid', accountController.adminUpdateDevice);
 router.post('/admin/devices/:uuid/kick', accountController.adminKickDevice);
 router.delete('/admin/devices/:uuid', accountController.adminDeleteDevice);
+router.post('/admin/devices/cleanup-legacy', accountController.adminCleanupLegacyDevices);
 
 export default router;

@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2.9 - 2026-12-31
+
+### 设备身份稳定化与重复记录清理
+
+- 设备身份改为“安装身份 + 服务器映射”：首次启动由原生层生成 32 字节随机安装密钥（SHA-256 十六进制），Windows 保存在 `%APPDATA%\DeskControl\device-identity.json`（不随便携 EXE 目录移动或 WebView 缓存清理丢失），Android 保存在应用私有 SharedPreferences；不使用 MAC/IMEI/Android ID 等硬件标识。
+- 每个服务器按 `origin + serverId` 分别保存 `uuid / password / hostToken / ownerBound`。同一服务器重新添加、切换服务器、退出登录、重进应用都复用原设备身份；仅点击设备代码旁的“重置”按钮并确认后才作废旧身份并更换安装身份。
+- 服务端 `desk_user` 新增 `installation_id_hash CHAR(64) NULL` 唯一索引；`POST /desk_user/create` 支持 `installationId`，同一安装身份幂等返回同一条设备记录并刷新临时密码（保留已设置的临时密码规则）。旧客户端不传 `installationId` 时保持原行为；旧版客户端升级后首次请求会携带本地 `uuid + hostToken`，服务端校验通过后把原记录迁移绑定到安装身份，不新增记录。
+- 新增 `POST /desk_user/delete_identity`（需 `X-DeskControl-Host` 本机密钥）供客户端显式重置时作废旧身份；管理员删除设备时同时清空安装身份哈希。
+- 管理台“设备管理”新增在线/离线/旧版离线匿名身份筛选、身份类型显示与“清理旧版离线身份”按钮（仅清理无安装身份标识、未归属账号且当前离线的旧记录，需二次确认）；“删除身份”确认提示同步更新。
+
+### 版本
+
+- Android versionCode 23 / versionName 1.2.9；Windows 客户端、Web 管理台与服务端同步为 1.2.9。
+
 ## v1.2.8 - 2026-12-31
 
 ### 手机端虚拟鼠标滚轮速度设置

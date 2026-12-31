@@ -66,13 +66,18 @@ class MyAxios {
         }
         const statusCode = errorResponse.status as number;
         const errorResponseData = errorResponse.data;
-        const whiteList = ['400', '401', '403', '404', '500'];
+        const whiteList = ['400', '401', '403', '404', '410', '500'];
         if (error.response) {
           if (!whiteList.includes(`${statusCode}`)) {
             window.$message.error(error.message);
             return Promise.reject(error.message);
           }
           if (statusCode === 400) {
+            console.error(errorResponseData.message);
+            window.$message.error(errorResponseData.message);
+            return Promise.reject(errorResponseData);
+          }
+          if (statusCode === 410) {
             console.error(errorResponseData.message);
             window.$message.error(errorResponseData.message);
             return Promise.reject(errorResponseData);
