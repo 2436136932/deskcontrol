@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_MEDIA_PROJECTION = 41011;
     private static final int REQUEST_NOTIFICATION_PERMISSION = 41012;
     private WebView webView;
-    private String appVersion = "1.2.7";
+    private String appVersion = "1.2.8";
     private boolean pendingCaptureRequest = false;
     private static final String UPDATE_PREFS = "deskcontrol_update";
     private static final String UPDATE_ID_KEY = "download_id";

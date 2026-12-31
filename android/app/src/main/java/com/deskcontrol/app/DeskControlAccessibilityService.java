@@ -162,14 +162,25 @@ public class DeskControlAccessibilityService extends AccessibilityService {
         if (type >= 10 && type <= 13) { // scrollDown/Up/Left/Right
             float x = nx > 0 ? px(nx) : width() * 0.5f;
             float y = ny > 0 ? py(ny) : height() * 0.5f;
-            float distance = Math.max(120f, Math.min(width(), height()) * 0.36f);
+            // 手机端滚轮速度档位会发送 3/6/9/12/18 步（标准 6 步为 1×）；
+            // 桌面端原始滚轮增量（如 100）或旧协议缺省值按 1× 处理，保持原行为。
+            float speed = amount >= 1f && amount <= 18f ? amount / 6f : 1f;
+            speed = Math.max(0.5f, Math.min(3f, speed));
+            float distance = Math.max(120f, Math.min(width(), height()) * 0.36f) * speed;
+            long duration = Math.max(120L, Math.round(320f / speed));
+            float endX = x;
+            float endY = y;
             Path p = new Path();
             p.moveTo(x, y);
-            if (type == 10) p.lineTo(x, y - distance); // content scrolls down
-            if (type == 11) p.lineTo(x, y + distance);
-            if (type == 12) p.lineTo(x - distance, y); // content moves right
-            if (type == 13) p.lineTo(x + distance, y);
-            dispatchSingle(p, 320);
+            if (type == 10) endY = y - distance; // content scrolls down
+            if (type == 11) endY = y + distance;
+            if (type == 12) endX = x - distance; // content moves right
+            if (type == 13) endX = x + distance;
+            endX = Math.max(0f, Math.min(width() - 1f, endX));
+            endY = Math.max(0f, Math.min(height() - 1f, endY));
+            if (Math.abs(endX - x) < 1f && Math.abs(endY - y) < 1f) return;
+            p.lineTo(endX, endY);
+            dispatchSingle(p, duration);
             return;
         }
         if (type == 14) { // keyboardType: append literal text to focused editor

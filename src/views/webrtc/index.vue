@@ -353,6 +353,14 @@
             <span>画质</span>
             <em>{{ mobileQualityLabel }}</em>
           </button>
+          <button type="button" @click="cycleMobileWheelSpeed">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8" />
+              <path d="M8.5 10.5 12 7l3.5 3.5M8.5 13.5 12 17l3.5-3.5" />
+            </svg>
+            <span>滚轮速度</span>
+            <em>{{ mobileWheelSpeedLabel }}</em>
+          </button>
           <button type="button" @click="mobileSettingsOpen = true">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="3.2" />
@@ -679,6 +687,61 @@ const mobileQualityOptions = [
 const mobileQualityLabel = computed(
   () => mobileQualityOptions[mobileQualityIndex.value]?.label || '高清'
 );
+type MobileWheelSpeedPreset = { label: string; multiplier: number };
+const MOBILE_WHEEL_SPEED_STORAGE_KEY = 'deskcontrol.mobileWheelSpeed';
+const MOBILE_WHEEL_BASE_STEPS = 6;
+const mobileWheelSpeedPresets: MobileWheelSpeedPreset[] = [
+  { label: '慢', multiplier: 0.5 },
+  { label: '标准', multiplier: 1 },
+  { label: '较快', multiplier: 1.5 },
+  { label: '快', multiplier: 2 },
+  { label: '极速', multiplier: 3 },
+];
+function loadMobileWheelSpeedIndex() {
+  try {
+    const saved = Number(localStorage.getItem(MOBILE_WHEEL_SPEED_STORAGE_KEY));
+    const index = mobileWheelSpeedPresets.findIndex(
+      (item) => Math.abs(item.multiplier - saved) < 0.001
+    );
+    return index >= 0 ? index : 1;
+  } catch (error) {
+    return 1;
+  }
+}
+const mobileWheelSpeedIndex = ref(loadMobileWheelSpeedIndex());
+const mobileWheelSpeedPreset = computed(
+  () =>
+    mobileWheelSpeedPresets[mobileWheelSpeedIndex.value] ||
+    mobileWheelSpeedPresets[1]
+);
+const mobileWheelSpeedLabel = computed(
+  () => `${mobileWheelSpeedPreset.value.label} ${mobileWheelSpeedPreset.value.multiplier}×`
+);
+
+/** 将速度档位换算成远端每次收到的滚轮步数，标准档保持原行为（6 步）。 */
+function getMobileWheelSteps() {
+  return Math.max(
+    1,
+    Math.round(MOBILE_WHEEL_BASE_STEPS * mobileWheelSpeedPreset.value.multiplier)
+  );
+}
+
+function cycleMobileWheelSpeed() {
+  mobileWheelSpeedIndex.value =
+    (mobileWheelSpeedIndex.value + 1) % mobileWheelSpeedPresets.length;
+  const preset = mobileWheelSpeedPreset.value;
+  try {
+    localStorage.setItem(
+      MOBILE_WHEEL_SPEED_STORAGE_KEY,
+      String(preset.multiplier)
+    );
+  } catch (error) {
+    // 存储不可用时只在当前远控会话内生效。
+  }
+  window.$message?.success?.(
+    `滚轮速度已设为${preset.label}（${preset.multiplier}×）`
+  );
+}
 const mobileKeyboardTabs: { key: MobileKeyboardTab; label: string }[] = [
   { key: 'phone', label: '手机键盘' },
   { key: 'shortcuts', label: '快捷键' },
@@ -2684,7 +2747,7 @@ function startMobileScroll(direction: 'up' | 'down', event?: PointerEvent) {
           : BilldDeskBehaviorEnum.scrollDown,
         0,
         0,
-        6
+        getMobileWheelSteps()
       );
     };
     tick();
@@ -2704,7 +2767,7 @@ function finishMobileScroll() {
         : BilldDeskBehaviorEnum.scrollDown,
       0,
       0,
-      6
+      getMobileWheelSteps()
     );
   }
 }
